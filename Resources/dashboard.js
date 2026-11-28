@@ -71,7 +71,88 @@ function list() {
   );
   return nodes;
 }
+function memorySize(kib) {
+  if (kib == null) return "—";
+  if (kib === 0) return "0 MiB";
+  if (kib < 1024) return kib + " KiB";
+  const gib = kib >= 1024 * 1024;
+  return (kib / (gib ? 1024 * 1024 : 1024)).toLocaleString("zh-CN", {
+    maximumFractionDigits: 1,
+  }) + (gib ? " GiB" : " MiB");
+}
+function formatUptime(seconds) {
+  if (seconds == null) return "—";
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return Math.floor(hours / 24) + " 天 " + hours % 24 + " 小时";
+  return hours ? hours + " 小时 " + minutes % 60 + " 分钟" : minutes + " 分钟";
+}
+function renderCores() {
+  const cores = selectedNode?.system?.cores || [];
+  const container = $("coreList");
+  container.replaceChildren();
+  if (!$("coreDetails").open) return;
+  if (!cores.length) {
+    container.textContent = "本次采样没有逐核数据";
+    return;
+  }
+  const items = document.createDocumentFragment();
+  for (const core of cores) {
+    const cell = document.createElement("div");
+    const label = document.createElement("span");
+    label.textContent = "CPU " + core.id;
+    const value = document.createElement("b");
+    value.textContent = percent(core.busy);
+    cell.append(label, value);
+    if (core.busy != null) {
+      const meter = document.createElement("meter");
+      meter.max = 100;
+      meter.value = core.busy;
+      meter.setAttribute("aria-label", label.textContent + " 占用率");
+      cell.append(meter);
+    }
+    items.append(cell);
+  }
+  container.append(items);
+}
+function renderSystem(node) {
+  const { memory, swap, cores, processes, load, uptime } = node.system || {};
+  $("sysCPU").textContent = percent(node.cpu);
+  $("sysCount").textContent = cores?.length ? cores.length + " 个逻辑 CPU" : "逐核读数缺失";
+  $("sysAvailable").textContent = memorySize(memory?.availableKiB);
+  $("sysTotal").textContent = "物理内存共 " + memorySize(memory?.totalKiB);
+  $("sysLoad").textContent = load ? load.map(n => n.toFixed(2)).join(" / ") : "—";
+  $("sysSwap").textContent = swap?.totalKiB === 0 ? "未启用" :
+    memorySize(swap ? swap.totalKiB - swap.freeKiB : null);
+  $("sysSwapTotal").textContent = "交换空间共 " + memorySize(swap?.totalKiB);
+  $("sysUptime").textContent = "已运行 " + formatUptime(uptime);
+  const rows = $("procRows");
+  rows.replaceChildren();
+  for (const p of processes || []) {
+    const row = rows.insertRow();
+    for (const value of [p.name, p.pid, p.state, percent(p.cpu), memorySize(p.rssKiB)])
+      row.insertCell().textContent = value;
+  }
+  if (!rows.children.length) {
+    const cell = rows.insertRow().insertCell();
+    cell.colSpan = 5;
+    cell.className = "empty";
+    cell.textContent = "本次采样没有进程数据";
+  }
+  renderCores();
+}
+function showPanel(system) {
+  $("cardPanel").hidden = system;
+  $("systemPanel").hidden = !system;
+  $("seeCards").setAttribute("aria-pressed", String(!system));
+  $("seeSystem").setAttribute("aria-pressed", String(system));
+  if (system) renderSystem(selectedNode);
+}
+$("seeCards").onclick = () => showPanel(false);
+$("seeSystem").onclick = () => showPanel(true);
+$("coreDetails").ontoggle = renderCores;
 function showRow(node) {
+  const opening = !$("drawer").open;
   selectedNode = node;
   $("copyStatus").textContent = "";
   $("copyCards").disabled = !idle(node);
@@ -99,7 +180,12 @@ function showRow(node) {
       )
       .join("") ||
     '<tr><td colspan="4" class="empty">本轮未读到卡数据</td></tr>';
-  if (!$("drawer").open) $("drawer").showModal();
+  if (opening) {
+    $("coreDetails").open = false;
+    showPanel(false);
+    $("drawer").showModal();
+    $("drawer").scrollTop = 0;
+  } else if (!$("systemPanel").hidden) renderSystem(node);
 }
 function chip(c) {
   return (
@@ -430,6 +516,19 @@ $("tryDemo").onclick = () => {
       name: "demo-gpu-" + String(i + 1).padStart(2, "0"),
       cpu: cpus[i],
       time: stamp,
+      system: {
+        cores: Array.from({ length: 32 }, (_, id) => ({
+          id, busy: cpus[i] * (id % 4 + 1) / 2.5,
+        })),
+        memory: { totalKiB: 256 * 1048576, availableKiB: (202 - 15 * i) * 1048576 },
+        swap: { totalKiB: 0, freeKiB: 0 },
+        load: [0.98 + i, 1.15 + i, 1.42 + i],
+        uptime: 834180 + 3600 * i,
+        processes: ["python", "data-loader", "notebook", "monitor", "sshd"].map((name, j) => ({
+          name, pid: 2400 + i * 100 + j, state: j === 1 ? "R" : "S",
+          cpu: [72.4, 18.2, 2.6, 0.4, 0][j], rssKiB: [8300, 2200, 970, 86, 12][j] * 1024,
+        })),
+      },
       cards: Array.from({ length: 8 }, (_, id) => ({
         id,
         model: "MTT GPU",

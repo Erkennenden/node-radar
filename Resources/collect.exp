@@ -7,8 +7,8 @@ proc literal {s} {regsub -all {[][(){}.*+?^$|\\]} $s {\\&}}
 proc menu {pattern} {
     expect {
         -re $pattern {return $expect_out(0,string)}
-        timeout {fail "等待堡垒机菜单超时，请检查项目组、节点及账号名称"}
-        eof {fail "SSH 会话结束，请检查节点权限和连接方式"}
+        timeout {fail "堡垒机菜单响应超时。请检查 VPN 和网络；如果连接正常，请核对菜单类型、项目组和账号。"}
+        eof {fail "SSH 会话已结束。请检查 VPN 和网络，再核对节点权限和连接方式。"}
     }
 }
 set f [open $sensorFile r]
@@ -84,8 +84,10 @@ if {$mode in {menu groups devices}} {
             browse Device select $target $targetAddress
             if {$account eq ""} {set account [browse Account single ""]} else {browse Account select $account}
             menu [format {%s@[^\r\n ]+:[^\r\n]*?[#$] } [literal $account]]
-            send -- [join [split $cmd "\n"] "; "]
-            send -- "\r"
+            # Preserve the shell script's line boundaries through the interactive PTY.
+            send -- "/bin/sh <<'NR_SAMPLE_INPUT'\r"
+            send -- [string map [list "\n" "\r"] $cmd]
+            send -- "\rNR_SAMPLE_INPUT\r"
         }
     }
     if {$mode ne "menu"} {catch {close}; catch {wait}; exit 0}
@@ -100,11 +102,11 @@ expect {
     -re {(?s)(.*?)(?:\r?\n)NR_SAMPLED\r?\n} {
         set result $expect_out(1,string)
         # Discard the terminal banner and interactive echo.
-        if {[regexp {(?s)(?:^|\n)(NR_CPU [0-9.]+\r?\n.*)} $result _ block]} {set result $block}
+        if {[regexp {(?s)(?:^|[\r\n])(NR_(?:CPU|CORE|MEM|SWAP|LOAD|UP|PROC) [0-9][^\r\n]*\r?\n.*)} $result _ block]} {set result $block}
         puts $result
     }
-    timeout {fail "节点采样超时"}
-    eof {fail "未读到采样结果，请检查节点 SSH 密钥、主机指纹和执行权限"}
+    timeout {fail "节点采样超时。请检查 VPN 和网络后重试，也可确认该节点是否有响应。"}
+    eof {fail "连接中断或未读到采样结果。请检查 VPN 和网络，再核对节点 SSH 密钥、主机指纹和执行权限。"}
 }
 if {$mode eq "menu"} {catch {send -- "exit\r"}}
 catch {close}

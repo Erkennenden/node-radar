@@ -172,7 +172,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                       BOOL usable = [payload[@"nodes"] count] == 0;
                       for (NSDictionary *node in payload[@"nodes"])
                         if (node[@"cpu"] != NSNull.null ||
-                            [node[@"cards"] count]) {
+                            [node[@"cards"] count] || [node[@"system"] count]) {
                           usable = YES;
                           break;
                         }
@@ -183,8 +183,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                                 @{@"profile" : m.profile, @"data" : payload}))
                           [m status:@"本轮已完成，本地快照写入失败。" busy:NO];
                       } else
-                        [m status:@"所有节点采样失败，点节点查看原因。上一次成"
-                                  @"功的快照仍保存在本机。"
+                        [m status:@"所有节点采样失败。请先检查 VPN 和网络，再点「刷新采样」。点节点名可查看具体原因。"
                              busy:NO];
                     }
                   }];

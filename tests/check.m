@@ -56,7 +56,10 @@ int main(int argc, const char *argv[]) {
               @"invalid inventory fails explicitly");
     [[NSFileManager defaultManager] removeItemAtPath:file error:nil];
     NSString *sample =
-        @"NR_CPU 3.2\n0   MTT GPU |0000:31:00.0 |0%   0MiB(81920MiB)\n1   MTT "
+        @"NR_CPU 3.2\nNR_CORE 0 100.0\nNR_CORE 2 NA\nNR_MEM 20000 12000\n"
+        @"NR_SWAP 0 0\nNR_LOAD 1.20 0.90 0.40\nNR_UP 7200\n"
+        @"NR_PROC 42 4096 121.5 Rl worker <test>\nNR_PROC broken line\n"
+        @"0   MTT GPU |0000:31:00.0 |0%   0MiB(81920MiB)\n1   MTT "
         @"GPU |0000:32:00.0 |N/A  500MiB(81920MiB)\n";
     if (argc > 1)
       sample = [NSString stringWithContentsOfFile:@(argv[1])
@@ -67,6 +70,28 @@ int main(int argc, const char *argv[]) {
                   [row[@"cards"] count],
               @"sensor output");
     if (argc == 1) {
+      NSDictionary *system = row[@"system"];
+      NSCAssert([system[@"cores"] count] == 2 &&
+                [system[@"cores"][0][@"busy"] isEqual:@100] &&
+                [system[@"cores"][1][@"id"] isEqual:@2] &&
+                system[@"cores"][1][@"busy"] == NSNull.null, @"per-core sample");
+      NSCAssert([system[@"memory"][@"availableKiB"] isEqual:@12000] &&
+                [system[@"swap"][@"totalKiB"] isEqual:@0], @"RAM and swap");
+      NSCAssert([system[@"load"][2] isEqual:@0.4] &&
+                [system[@"uptime"] isEqual:@7200], @"load and uptime");
+      NSDictionary *process = [system[@"processes"] firstObject];
+      NSCAssert([system[@"processes"] count] == 1 &&
+                [process[@"name"] isEqual:@"worker <test>"] &&
+                [process[@"cpu"] isEqual:@121.5] && [process[@"rssKiB"] isEqual:@4096],
+                @"process name, average CPU and resident memory");
+      NSString *partial = @"NR_CPU 0.0\nNR_MEM 100 101\nNR_SWAP unknown\nNR_UP -1\n";
+      NSCAssert([NRParseSample(@"partial", partial)[@"system"] count] == 0,
+                @"malformed or unavailable readings stay unknown");
+      NSCAssert([NRConnectionAdvice(@"connect timed out") containsString:@"VPN"] &&
+                [NRConnectionAdvice(@"No route to host") containsString:@"网络"] &&
+                [NRConnectionAdvice(@"Permission denied (publickey)") containsString:@"账号"] &&
+                [NRConnectionAdvice(@"Host key verification failed") containsString:@"指纹"],
+                @"network, authentication and host key guidance");
       NSCAssert([row[@"cards"][0][@"used"] isEqual:@0], @"zero VRAM");
       NSCAssert(row[@"cards"][1][@"util"] == NSNull.null,
                 @"unsupported utilisation remains unknown");

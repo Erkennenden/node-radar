@@ -11,4 +11,5 @@ NSString *_Nullable NRValidateProfile(NSDictionary *profile);
 NSArray *_Nullable NRReadNodeFile(NSString *path,
                                   NSString *_Nullable *_Nonnull problem);
 NSDictionary *NRParseSample(NSString *name, NSString *output);
+NSString *NRConnectionAdvice(NSString *diagnostic);
 NS_ASSUME_NONNULL_END

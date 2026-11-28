@@ -85,6 +85,27 @@ static NSString *timestamp(void) {
 static NSString *part(NSString *s, NSTextCheckingResult *match, NSUInteger i) {
   return [s substringWithRange:[match rangeAtIndex:i]];
 }
+static NSDictionary<NSString *, NSRegularExpression *> *systemPatterns(void) {
+  static NSDictionary *patterns;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSString *capacity = @"^(\\d+) (\\d+)$";
+    NSDictionary *formats = @{
+      @"NR_CPU" : @"^(\\d+(?:\\.\\d+)?)$",
+      @"NR_CORE" : @"^(\\d+) (\\d+(?:\\.\\d+)?|NA)$",
+      @"NR_MEM" : capacity, @"NR_SWAP" : capacity,
+      @"NR_LOAD" : @"^(\\d+(?:\\.\\d+)?) (\\d+(?:\\.\\d+)?) (\\d+(?:\\.\\d+)?)$",
+      @"NR_UP" : @"^(\\d+)$",
+      @"NR_PROC" : @"^(\\d+) (\\d+) (\\d+(?:\\.\\d+)?) (\\S+) (.+)$"
+    };
+    NSMutableDictionary *compiled = [NSMutableDictionary dictionary];
+    for (NSString *key in formats)
+      compiled[key] = [NSRegularExpression regularExpressionWithPattern:formats[key]
+                                                                 options:0 error:nil];
+    patterns = [compiled copy];
+  });
+  return patterns;
+}
 NSDictionary *NRParseSample(NSString *name, NSString *output) {
   NSString *clean = [output
       stringByReplacingOccurrencesOfString:
@@ -94,6 +115,8 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
                                      range:NSMakeRange(0, output.length)];
   NSNumber *cpu = nil;
   NSMutableArray *cards = [NSMutableArray array];
+  NSMutableArray *cores = [NSMutableArray array], *processes = [NSMutableArray array];
+  NSMutableDictionary *system = [NSMutableDictionary dictionary];
   NSRegularExpression *gpu = [NSRegularExpression
       regularExpressionWithPattern:@"^\\s*(\\d+)\\s+([^|]+)\\|[^|]*:[^|]*\\|"
                                    @"\\s*(\\d+(?:\\.\\d+)?%|N/A)\\s+(.*)$"
@@ -106,8 +129,40 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   for (NSString *line in
        [clean componentsSeparatedByCharactersInSet:NSCharacterSet
                                                        .newlineCharacterSet]) {
-    if (matches(line, @"^NR_CPU [0-9]+(?:\\.[0-9]+)?$"))
-      cpu = @([[line substringFromIndex:7] doubleValue]);
+    if ([line hasPrefix:@"NR_"]) {
+      NSRange split = [line rangeOfString:@" "];
+      if (split.location == NSNotFound) continue;
+      NSString *key = [line substringToIndex:split.location];
+      NSString *value = [line substringFromIndex:NSMaxRange(split)];
+      NSTextCheckingResult *m = [systemPatterns()[key] firstMatchInString:value
+          options:0 range:NSMakeRange(0, value.length)];
+      if (!m) continue;
+      NSString *first = part(value, m, 1);
+      if ([key isEqual:@"NR_CPU"]) {
+        if (first.doubleValue <= 100) cpu = @(first.doubleValue);
+      } else if ([key isEqual:@"NR_CORE"]) {
+        NSString *busy = part(value, m, 2);
+        if (busy.doubleValue <= 100)
+          [cores addObject:@{@"id": @(first.integerValue),
+                             @"busy": [busy isEqual:@"NA"] ? NSNull.null : @(busy.doubleValue)}];
+      } else if ([key isEqual:@"NR_MEM"] || [key isEqual:@"NR_SWAP"]) {
+        BOOL ram = [key isEqual:@"NR_MEM"];
+        long long total = first.longLongValue, available = part(value, m, 2).longLongValue;
+        if (available <= total && (!ram || total > 0))
+          system[ram ? @"memory" : @"swap"] = @{@"totalKiB": @(total),
+              (ram ? @"availableKiB" : @"freeKiB"): @(available)};
+      } else if ([key isEqual:@"NR_LOAD"]) {
+        system[@"load"] = @[@(first.doubleValue), @(part(value, m, 2).doubleValue),
+                            @(part(value, m, 3).doubleValue)];
+      } else if ([key isEqual:@"NR_UP"]) {
+        system[@"uptime"] = @(first.longLongValue);
+      } else if ([key isEqual:@"NR_PROC"] && processes.count < 5) {
+        [processes addObject:@{@"pid": @(first.integerValue),
+            @"rssKiB": @(part(value, m, 2).longLongValue), @"cpu": @(part(value, m, 3).doubleValue),
+            @"state": part(value, m, 4), @"name": part(value, m, 5)}];
+      }
+      continue;
+    }
     NSTextCheckingResult *g =
         [gpu firstMatchInString:line
                         options:0
@@ -129,15 +184,30 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
       @"total" : m ? @([part(vram, m, 2) longLongValue]) : NSNull.null
     }];
   }
+  if (cores.count) system[@"cores"] = cores;
+  if (processes.count) system[@"processes"] = processes;
   NSMutableDictionary *row = [@{
     @"name" : name,
     @"cpu" : cpu ?: NSNull.null,
     @"cards" : cards,
+    @"system" : system,
     @"time" : timestamp()
   } mutableCopy];
   if (!cards.count || !cpu)
     row[@"error"] = !cards.count ? @"未读到 MUSA 卡数据" : @"未读到 CPU 数据";
   return row;
+}
+
+NSString *NRConnectionAdvice(NSString *diagnostic) {
+  NSString *message = diagnostic.lowercaseString;
+  if ([message containsString:@"host key verification failed"] ||
+      [message containsString:@"host identification has changed"])
+    return @"SSH 主机指纹未通过验证。请和管理员核对堡垒机指纹，再点「刷新采样」。";
+  if ([message containsString:@"permission denied"] ||
+      [message containsString:@"authentication failed"] ||
+      [message containsString:@"too many authentication failures"])
+    return @"堡垒机拒绝了 SSH 登录。请核对账号、密码或 SSH 密钥，再点「刷新采样」。";
+  return @"无法连接堡垒机。请确认 VPN 已连接、当前网络可以访问内网，再核对堡垒机地址和端口，点「刷新采样」重试。";
 }
 
 @interface NRSession ()
@@ -218,8 +288,10 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   }
   NSTask *task = [NSTask new];
   task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/ssh"];
+  NSString *logPath = [self.directory stringByAppendingPathComponent:@"ssh.log"];
   task.arguments = @[
-    @"-M", @"-N", @"-S", self.socket, @"-o", @"ControlPersist=no", @"-o",
+    @"-M", @"-N", @"-S", self.socket, @"-E", logPath, @"-o", @"LogLevel=ERROR",
+    @"-o", @"ControlPersist=no", @"-o",
     @"StrictHostKeyChecking=ask", @"-o", @"ConnectTimeout=12", @"-o",
     @"ServerAliveInterval=15", @"-o", @"ServerAliveCountMax=2", @"--",
     self.profile[@"host"]
@@ -230,6 +302,7 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   env[@"SSH_ASKPASS_REQUIRE"] = @"force";
   env[@"DISPLAY"] = @":0";
   env[@"NODERADAR_ASKPASS"] = @"1";
+  env[@"LC_ALL"] = @"C";
   task.environment = env;
   task.standardInput = task.standardOutput = task.standardError =
       [NSFileHandle fileHandleWithNullDevice];
@@ -240,14 +313,18 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   for (int i = 0; i < 1200 && task.running && !self.stopped; i++) {
     struct stat st;
     if (lstat(self.socket.fileSystemRepresentation, &st) == 0 &&
-        S_ISSOCK(st.st_mode))
+        S_ISSOCK(st.st_mode)) {
+      [[NSFileManager defaultManager] removeItemAtPath:logPath error:nil];
       return nil;
+    }
     [NSThread sleepForTimeInterval:.1];
   }
   if (task.running)
     [task terminate];
-  return @"SSH "
-         @"登录未完成。请检查网络、堡垒机地址、主机指纹和认证信息，然后重试。";
+  NSString *diagnostic = [NSString stringWithContentsOfFile:logPath
+                                encoding:NSUTF8StringEncoding error:nil];
+  [[NSFileManager defaultManager] removeItemAtPath:logPath error:nil];
+  return NRConnectionAdvice(diagnostic ?: @"");
 }
 - (NSString *)adapter:(NSString *)mode
                 group:(NSString *)group
