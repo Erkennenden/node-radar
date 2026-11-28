@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'self' 'unsafe-inline' file:; script-src 'self' file:; img-src data:"
+  />
+  <title>NodeRadar · 节点雷达</title>
+  <link rel="stylesheet" href="dashboard.css" />
+  <body>
+    <div class="shell">
+      <aside>
+        <div class="brand">
+          <span class="mark"><i></i></span>
+          <div>节点雷达</div>
+        </div>
+        <button class="nav on" id="overview"></button
+        ><button class="nav" id="detailNav"></button>
+        <div class="asidefoot">
+          <button id="settings" class="sidebutton">连接设置</button
+          ><button id="disconnect" class="sidebutton">断开 SSH</button
+          ><code id="gateway"></code>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <h1 id="title">节点总览</h1>
+            <p id="updated">正在读取本地快照…</p>
+          </div>
+          <button class="refresh" id="refresh">刷新采样</button>
+        </header>
+        <div id="notice" class="info hidden" role="status"></div>
+        <section class="hero">
+          <div class="heroleft">
+            <div class="kpi">
+              <label>空闲 MUSA 卡</label><strong id="idle">—</strong>
+            </div>
+            <div class="kpi">
+              <label>有空闲卡的节点</label><strong id="available">—</strong>
+            </div>
+          </div>
+          <div class="chart">
+            <div class="graphhead">
+              <span>各节点空闲卡比例</span><span>0–100%</span>
+            </div>
+            <div class="bars" id="bars"></div>
+          </div>
+        </section>
+        <div class="toolbar">
+          <h2>
+            <span id="listTitle">选机列表</span
+            ><span class="badge" id="n">0</span>
+          </h2>
+          <div class="tools">
+            <input
+              id="search"
+              class="controls search"
+              type="search"
+              placeholder="搜索节点或卡号"
+              aria-label="搜索节点或卡号"
+            /><select id="filter" class="controls" aria-label="卡状态筛选">
+              <option value="all">全部状态</option>
+              <option value="free">有空闲卡</option>
+              <option value="full">全卡空闲</option></select
+            ><select id="sort" class="controls" aria-label="排序方式">
+              <option value="gpu">空闲卡优先</option>
+              <option value="cpu">CPU 占用最低</option>
+              <option value="name">节点名称</option>
+            </select>
+          </div>
+        </div>
+        <p class="legend" id="legend">
+          <b class="dot"></b>空闲卡 · 利用率 0% 且已用显存 0 MiB
+          <b class="dot busy"></b>有占用
+        </p>
+        <div class="wrap">
+          <table>
+            <thead id="head"></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p class="help">数据为逐台采样的瞬时读数，调度预留情况需另行确认。</p>
+      </main>
+    </div>
+    <dialog id="drawer">
+      <header>
+        <h2 id="dname"></h2>
+        <button class="close" id="close" aria-label="关闭">×</button>
+      </header>
+      <p class="detailnote" id="dnote"></p>
+      <div class="wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>卡号</th>
+              <th>型号</th>
+              <th>利用率</th>
+              <th>显存已用 / 总量</th>
+            </tr>
+          </thead>
+          <tbody id="drows"></tbody>
+        </table>
+      </div>
+    </dialog>
+    <dialog id="setup">
+      <form id="configform">
+        <header><h2>连接设置</h2></header>
+        <label for="mode">堡垒机类型</label
+        ><select id="mode">
+          <option value="jump">标准 SSH 跳板</option>
+          <option value="menu">设备菜单 · 项目组 → 设备 → 账号</option>
+        </select>
+        <label for="host">堡垒机账号与地址</label
+        ><input
+          id="host"
+          required
+          placeholder="user@bastion.example.org 或 SSH 别名"
+          spellcheck="false"
+        />
+        <div id="menuFields">
+          <label for="group">菜单中的项目组</label
+          ><input id="group" placeholder="完整的项目组名称" /><label
+            for="account"
+            >节点登录账号</label
+          ><input id="account" spellcheck="false" />
+        </div>
+        <label for="nodes">要观测的节点</label
+        ><textarea
+          id="nodes"
+          rows="4"
+          required
+          spellcheck="false"
+          placeholder="gpu-01&#10;gpu-02"
+        ></textarea>
+        <p id="modehelp" class="help"></p>
+        <p class="help">
+          首次刷新时登录。App 打开期间可复用 SSH
+          会话；配置和最近的采样保存在这台 Mac 上。
+        </p>
+        <p id="formerr" role="alert"></p>
+        <div class="buttons">
+          <button id="cancelSetup" type="button">取消</button
+          ><button class="refresh" type="submit">保存并连接</button>
+        </div>
+      </form>
+    </dialog>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

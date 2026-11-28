@@ -1,0 +1,71 @@
+# One logical SSH session on the app-owned authenticated master.
+log_user 0
+set timeout 16
+lassign $argv mode bastion socket group account target sensorFile
+proc fail {message} {puts stderr $message; exit 1}
+proc literal {s} {regsub -all {[][(){}.*+?^$|\\]} $s {\\&}}
+proc menu {pattern} {
+    expect {
+        -re $pattern {return $expect_out(0,string)}
+        timeout {fail "等待堡垒机菜单超时，请检查项目组、节点及账号名称"}
+        eof {fail "SSH 会话结束，请检查节点权限和连接方式"}
+    }
+}
+proc page {number} {
+    set expr [format {(?s)Device list.*?[^0-9]%d / ([0-9]+)(?=[^0-9])} $number]
+    set raw [menu $expr]
+    regsub -all {\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][0B]|\x08} $raw { } raw
+    return $raw
+}
+set f [open $sensorFile r]
+set cmd [read $f]
+close $f
+set cmd [string trim $cmd]
+if {$mode eq "menu"} {
+    spawn -noecho /usr/bin/ssh -S $socket -o BatchMode=yes -o ProxyCommand=/usr/bin/false -tt -- $bastion
+    match_max 131072
+    stty rows 65 columns 150 < $spawn_out(slave,name)
+    # Menu output uses cursor positioning between columns.
+    set groupExpr [format {(?s)Group list.*?[^0-9]([0-9]+)[ \t]+%s(?:\x1b|[ \t]*\r?\n|[ \t]{2,})} [literal $group]]
+    set heading [menu $groupExpr]
+    if {![regexp -- $groupExpr $heading _ slot]} {fail "找不到项目组"}
+    send -- "$slot\r"
+    set found 0
+    set asset [format {\m([0-9]+)\s+[^\s]+\s+%s(?=\s|$)} [literal $target]]
+    for {set n 1} {1} {incr n} {
+        set body [page $n]
+        if {[regexp -- $asset $body _ slot]} {set found 1; break}
+        regexp {([0-9]+) / ([0-9]+)$} $body _ current last
+        if {$current >= $last} break
+        send -- "\x1bOC"
+    }
+    if {!$found} {fail "项目组里没有找到这个节点"}
+    send -- "$slot\r"
+    set accountExpr [format {(?s)Account list.*?[^0-9]([0-9]+)\s+\[\s*ssh\s*:\s*[0-9]+\s*\]\s+%s(?:\x1b|[ \t]*\r?\n|[ \t]{2,})} [literal $account]]
+    set heading [menu $accountExpr]
+    regexp -- $accountExpr $heading _ slot
+    send -- "$slot\r"
+    menu [format {%s@[^\r\n ]+:[^\r\n]*?[#$] } [literal $account]]
+    # Each line of the bundled resource is a complete shell statement.
+    send -- [join [split $cmd "\n"] "; "]
+    send -- "\r"
+} else {
+    # socket and bastion are application-generated or strictly validated.
+    # OpenSSH expands the target alias and port using the user's SSH config.
+    set proxy [format {/usr/bin/ssh -S '%s' -o BatchMode=yes -o ProxyCommand=/usr/bin/false -W '[%%h]:%%p' -- '%s'} $socket $bastion]
+    spawn -noecho /usr/bin/ssh -T -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o "ProxyCommand=$proxy" -- $target $cmd
+    match_max 131072
+}
+expect {
+    -re {(?s)(.*?)(?:\r?\n)NR_SAMPLED\r?\n} {
+        set result $expect_out(1,string)
+        # Discard the terminal banner and interactive echo.
+        if {[regexp {(?s)(?:^|\n)(NR_CPU [0-9.]+\r?\n.*)} $result _ block]} {set result $block}
+        puts $result
+    }
+    timeout {fail "节点采样超时"}
+    eof {fail "未读到采样结果，请检查节点 SSH 密钥、主机指纹和执行权限"}
+}
+if {$mode eq "menu"} {catch {send -- "exit\r"}}
+catch {close}
+catch {wait}
