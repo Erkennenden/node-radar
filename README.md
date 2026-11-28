@@ -1,44 +1,42 @@
 # NodeRadar · 节点雷达
 
-在 Mac 上查看堡垒机后面哪些 Linux 节点还有空闲的摩尔线程 MUSA 卡。首页按空闲卡数和 CPU 占用排序，点节点名可以查看每张卡的编号、利用率和显存。App 同时采样最多四个节点，每台采完就显示。下次刷新会优先检查上次空闲卡较多的节点。
+**想在同一台服务器上找 4 张空闲的摩尔线程卡？** 在 Mac 上打开 NodeRadar，连接堡垒机，选「至少 4 张」，就能看到符合条件的 Linux 节点、具体卡号和 CPU 占用。它适合需要从多台 MUSA 服务器里挑机器跑训练或推理的人。
 
-![NodeRadar 选机界面，图中为模拟数据](docs/preview.png)
+[下载 Mac 版](https://github.com/Erkennenden/node-radar/releases/latest) · [首次连接](#首次连接) · [维护者公证指南](docs/notarization.md)
 
-## 下载
+![离线演示中筛选单台至少四张空闲卡的节点，可见候选节点名称、空闲卡号和 CPU 占用](docs/preview.png)
 
-从 [GitHub Releases](https://github.com/Erkennenden/node-radar/releases/latest) 下载 **NodeRadar-macOS-universal.zip**，解压后将 NodeRadar 拖到「应用程序」。支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。使用者无需安装 Homebrew、Python 或 htop。
+## 先试一下
 
-此版本采用 ad hoc 签名，尚未经过 Apple Developer ID 签名与公证。macOS 可能阻止直接打开下载的 App。你也可以使用下方命令自行构建。[Apple 对下载应用的说明](https://support.apple.com/102445)
+1. 下载 **NodeRadar-macOS-universal.zip**，解压并将 NodeRadar 拖入「应用程序」。支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。当前 v0.2.0 下载包使用 ad hoc 签名，尚未经过 Apple 公证，macOS 可能阻止首次打开。[Apple 下载应用说明](https://support.apple.com/102445)
+2. 第一次打开可以点 **「先看演示」**。演示使用模拟数据，可直接体验选机器，无需账号或网络。
+3. 选 **「至少 4 张」** 看哪些机器能容纳同一个四卡任务。点候选节点查看逐卡利用率和显存，也可以复制节点名或空闲卡号。
 
-## 第一次使用
+## 首次连接
 
-1. 打开「连接设置」，选择堡垒机类型，填写堡垒机的 SSH 别名或 `user@host`。非默认端口、用户名和密钥路径可以写在自己的 `~/.ssh/config`。
-2. 输入自己有权访问的节点，每行一个。选择菜单型堡垒机时，还需填写对应的项目组和节点登录账号。
-3. 点「保存并连接」，根据 OpenSSH 的提示核对主机指纹并完成身份验证。之后，在同一个 App 会话里直接点「刷新采样」即可。
+点 **「连接我的节点」**，根据你平时进入服务器的方式选择。连接信息保存在自己的 Mac 上。
 
-| 连接方式 | 支持的环境 | 节点填写示例 |
-|---|---|---|
-| 标准 SSH 跳板 | 堡垒机允许 TCP 转发，目标节点可用 SSH 密钥或 ssh-agent 登录，且其主机指纹已验证并记录在本机 | `research@compute-a` 或本机 SSH 别名 |
-| 设备菜单 | 兼容英文 `Group list → Device list → Account list` 三层菜单，包括左右翻页、数字选项、常见的 `user@host:~$` / `#` 提示符 | 菜单中的设备名，如 `compute-a` |
+| 你平时怎么登录 | 在 App 里怎么填 |
+|---|---|
+| 用 SSH 命令或主机别名跳转 | 填堡垒机地址（如 `alice@bastion.example.org`），再填要看的节点（如 `alice@compute-a`），每行一个。堡垒机须允许 TCP 转发，节点须支持密钥或 ssh-agent 登录，节点主机指纹需已在本机核验并登记。 |
+| 登录后看到项目组和设备菜单 | 填堡垒机地址、菜单中的项目组全名、节点登录账号，以及设备列表中的节点名，每行一个。当前适配英文 `Group list → Device list → Account list` 三层菜单、数字选项、左右翻页和常见 Bash 提示符。 |
 
-菜单模式适配上述界面。使用网页门户、不同语言菜单或其他命令提示符的系统需要对应适配。节点字段支持主机名、IPv4 和 SSH 别名。IPv6 或自定义端口可在标准跳板模式下通过 SSH 别名使用。
+点 **「保存并连接」**，按 SSH 提示核对主机指纹并登录。之后点 **「刷新采样」** 即可。同一轮最多并行查看四台，每台采完就显示。设置非默认端口、密钥路径或 IPv6 地址时，可以使用自己 `~/.ssh/config` 中的别名（标准跳板模式）。
 
-## 登录状态与数据
+## 怎么读结果
 
-NodeRadar 使用 macOS 的 OpenSSH 建立 **ControlMaster** 主连接，并通过一个本机私有 Unix socket 复用已认证的会话。连接保持期间，刷新可复用堡垒机认证。点「断开 SSH」或退出 App 会结束连接。断网或堡垒机强制会话过期后，重新刷新可再次登录。标准跳板模式下，每个目标节点仍须通过自己的 SSH 认证。
+- **候选节点**优先选出符合筛选条件、空闲卡最多的机器，卡数相同时优先 CPU 占用较低的机器。「至少 4 张」指同一台机器上的 4 张卡。
+- **绿色卡号**表示采样时 GPU 利用率为 0% 且已用显存为 0 MiB。显示未知的指标不计为空闲。集群调度器可能已预留这些卡，选中机器后仍需按团队流程申请资源。
+- **节点读数**来自 Linux 的 `/proc/stat` 和节点已有的 `mthreads-gmi`，不需要安装 htop 或常驻采集服务。没有 MUSA 读数时仍可查看 CPU。远端命令使用 POSIX shell、awk、sed 和 GNU timeout。
+- **上次采样**标明这是保存在本机的历史结果。刷新后会显示本轮返回的节点和采样时间。
 
-密码、密钥口令和交互式认证回答通过系统 SSH 的 askpass 管道传递。App 在本地 `~/Library/Application Support/NodeRadar/` 保存连接配置和最近的采样快照。首次安装时配置为空，分发包里的演示截图使用模拟数据。切换配置后会清除上一配置的快照。
+## 会话与隐私
 
-## 指标含义
-
-- CPU 占用依据 Linux 的 `/proc/stat` 在一秒内的变化估算。
-- MUSA 卡利用率和显存来自节点已有的 `mthreads-gmi`。当前解析器支持物理卡概览表中的卡号、型号、GPU 利用率和 MiB 显存字段。采样脚本使用 POSIX shell、awk、sed 和 GNU timeout。
-- 利用率为 **0%** 并且已用显存为 **0 MiB** 时，标为“空闲”。缺失读数会显示未知。瞬时读数无法确认集群调度器是否已预留这些卡。
-- 节点上没有 `mthreads-gmi` 时，CPU 仍可显示。采样按需执行，节点无需额外安装采集服务。
+App 使用 OpenSSH 的 ControlMaster 复用已认证的堡垒机连接。退出 App、手动断开或服务端使会话过期后，再次刷新可重新登录。SSH 密码、密钥口令和认证回答通过 askpass 交给 OpenSSH。连接配置和最近一次可用快照保存在 `~/Library/Application Support/NodeRadar/`，更换配置会清除前一个配置的快照。
 
 ## 从源码构建
 
-在 macOS 上安装 Xcode Command Line Tools 后，从仓库根目录运行：
+在装有 Xcode Command Line Tools 的 Mac 上，在仓库根目录执行：
 
 ```sh
 ./scripts/test.sh
@@ -46,8 +44,4 @@ NodeRadar 使用 macOS 的 OpenSSH 建立 **ControlMaster** 主连接，并通�
 open build/NodeRadar.app
 ```
 
-构建脚本产出 Universal 2 的 `.app` 和可分享的 ZIP。GUI 使用 Cocoa 和 WebKit，采样使用系统自带的 OpenSSH 和 Expect。运行时间随节点数量、堡垒机并发限制和网络延迟而变化。
-
-## License
-
-[MIT](LICENSE)
+构建产物同时支持 arm64 和 x86_64。GUI 使用 Cocoa 和 WebKit，采样使用系统 OpenSSH 和 Expect。[MIT 许可证](LICENSE)

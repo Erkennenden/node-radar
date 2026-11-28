@@ -195,7 +195,17 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
       didReceiveScriptMessage:(WKScriptMessage *)msg {
   if (!msg.frameInfo.isMainFrame)
     return;
-  if ([msg.body isEqual:@"ready"]) {
+  if ([msg.body isKindOfClass:NSDictionary.class] &&
+      [msg.body[@"action"] isEqual:@"copy"]) {
+    NSString *value = msg.body[@"value"];
+    if ([value isKindOfClass:NSString.class] && value.length) {
+      NSPasteboard *board = NSPasteboard.generalPasteboard;
+      [board clearContents];
+      BOOL copied = [board setString:value forType:NSPasteboardTypeString];
+      [self script:copied ? @"$('copyStatus').textContent='已复制'"
+                          : @"$('copyStatus').textContent='复制失败，请重试'"];
+    }
+  } else if ([msg.body isEqual:@"ready"]) {
     [self script:[NSString
                      stringWithFormat:@"configure(%@)",
                                       jsonText(self.profile ?: NSNull.null)]];

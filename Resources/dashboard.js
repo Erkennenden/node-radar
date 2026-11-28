@@ -1,6 +1,16 @@
 const $ = (x) => document.getElementById(x);
 let snapshot = { nodes: [] },
   detail = false;
+let cardFilter = "all",
+  selectedNode = null,
+  demo = false,
+  cachedView = false;
+function matchesCapacity(node) {
+  if (cardFilter === "all") return true;
+  if (cardFilter === "full")
+    return node.cards.length > 0 && idle(node) === node.cards.length;
+  return idle(node) >= (cardFilter === "free" ? 1 : Number(cardFilter));
+}
 const escapeHTML = (x) =>
   String(x ?? "—").replace(
     /[&<>"']/g,
@@ -62,6 +72,9 @@ function list() {
   return nodes;
 }
 function showRow(node) {
+  selectedNode = node;
+  $("copyStatus").textContent = "";
+  $("copyCards").disabled = !idle(node);
   $("dname").textContent = node.name;
   $("dnote").textContent =
     "CPU " +
@@ -86,7 +99,7 @@ function showRow(node) {
       )
       .join("") ||
     '<tr><td colspan="4" class="empty">本轮未读到卡数据</td></tr>';
-  $("drawer").showModal();
+  if (!$("drawer").open) $("drawer").showModal();
 }
 function chip(c) {
   return (
@@ -103,7 +116,7 @@ function render() {
   let all = list(),
     cards = all.flatMap((n) => n.cards),
     query = $("search").value.trim().toLowerCase(),
-    f = $("filter").value;
+    f = cardFilter;
   $("idle").innerHTML = cards.length
     ? cards.filter(free).length + "<small> / " + cards.length + " 张</small>"
     : "—";
@@ -113,31 +126,45 @@ function render() {
       all.length +
       " 台</small>"
     : "—";
-  $("bars").replaceChildren(
-    ...all.map((n) => {
-      let b = document.createElement("button");
-      b.className = "bar";
-      b.title = n.name + " · " + idle(n) + "/" + n.cards.length + " 张空闲";
-      b.setAttribute("aria-label", b.title);
-      let i = document.createElement("i");
-      i.style.height =
-        (n.cards.length ? (idle(n) / n.cards.length) * 100 : 0) + "%";
-      b.append(i);
-      b.onclick = () => showRow(n);
-      return b;
-    }),
-  );
-  let nodes = all.filter(
-    (n) =>
-      f === "all" ||
-      (f === "free"
-        ? idle(n) > 0
-        : n.cards.length > 0 && idle(n) === n.cards.length),
-  );
+  let nodes = all.filter(matchesCapacity);
   let matching = (n, c) =>
     !query ||
     n.name.toLowerCase().includes(query) ||
     (c && ("#" + c.id === query || String(c.id) === query));
+  const candidates = nodes.filter(
+    (n) =>
+      idle(n) > 0 && (matching(n, null) || n.cards.some((c) => matching(n, c))),
+  );
+  candidates.sort(
+    (a, b) =>
+      idle(b) - idle(a) ||
+      (a.cpu ?? Infinity) - (b.cpu ?? Infinity) ||
+      a.name.localeCompare(b.name),
+  );
+  const best = candidates[0];
+  $("pickLabel").textContent = cachedView
+    ? "上次采样的候选节点"
+    : demo
+      ? "演示候选节点"
+      : "本轮候选节点";
+  $("bestNode").textContent = best
+    ? best.name + "  ›"
+    : all.length
+      ? "暂无匹配节点"
+      : "等待读数";
+  $("bestNode").disabled = !best;
+  $("bestNode").onclick = best ? () => showRow(best) : null;
+  $("bestInfo").textContent = best
+    ? "空闲卡号 " +
+      best.cards
+        .filter(free)
+        .map((c) => c.id)
+        .join(", ") +
+      "  ·  CPU " +
+      percent(best.cpu)
+    : all.length
+      ? "可调整卡数或刷新后再看。"
+      : "刷新后会优先列出空闲卡较多的机器。";
   let headers = detail
     ? ["节点", "卡号", "型号", "MUSA 利用率", "显存已用 / 总量"]
     : ["节点", "空闲卡", "MUSA 卡号", "CPU 占用", "采样时间"];
@@ -161,7 +188,7 @@ function render() {
       '<tr tabindex="0" data-name="' + name + '">' + items + "</tr>";
     if (detail) {
       for (const c of n.cards) {
-        if (!matching(n, c) || (f === "free" && !free(c))) continue;
+        if (!matching(n, c) || (f !== "all" && !free(c))) continue;
         lines.push(
           row(
             '<td class="name">' +
@@ -207,6 +234,7 @@ function view(d) {
   detail = d;
   $("title").textContent = d ? "逐卡明细" : "节点总览";
   $("listTitle").textContent = d ? "MUSA 卡列表" : "选机列表";
+  if (!profile && !demo) $("title").textContent = "连接节点雷达";
   $("overview").classList.toggle("on", !d);
   $("detailNav").classList.toggle("on", d);
   render();
@@ -214,7 +242,26 @@ function view(d) {
 }
 $("overview").onclick = () => view(false);
 $("detailNav").onclick = () => view(true);
-$("filter").onchange = $("sort").onchange = $("search").oninput = render;
+$("sort").onchange = $("search").oninput = render;
+$("capacity").onclick = (event) => {
+  const pick = event.target.closest("button[data-count]");
+  if (!pick) return;
+  cardFilter = pick.dataset.count;
+  for (const b of $("capacity").querySelectorAll("button"))
+    b.setAttribute("aria-pressed", String(b === pick));
+  render();
+};
+$("copyName").onclick = () => copySelection(selectedNode?.name);
+$("copyCards").onclick = () =>
+  copySelection(
+    selectedNode?.cards
+      .filter(free)
+      .map((c) => c.id)
+      .join(","),
+  );
+function copySelection(text) {
+  if (text) bridge({ action: "copy", value: text });
+}
 function pick(e) {
   let r = e.target.closest("tr[data-name]");
   if (r) showRow(snapshot.nodes.find((n) => n.name === r.dataset.name));
@@ -228,33 +275,44 @@ let completedSnapshot = null,
   completedLabel = "",
   streaming = false;
 function setStatus(text, busy = false) {
-  if (!busy && streaming && completedSnapshot) {
+  if (!busy && streaming) {
     streaming = false;
-    snapshot = completedSnapshot;
-    $("updated").textContent = completedLabel;
+    snapshot = completedSnapshot || { nodes: [] };
+    cachedView = !!completedSnapshot;
+    $("updated").textContent = completedSnapshot
+      ? "上次完成的采样 · " +
+        new Date(completedSnapshot.time).toLocaleString("zh-CN", {
+          hour12: false,
+        })
+      : "采样已停止 · 可重新刷新";
     render();
   }
   $("notice").textContent = text;
   $("notice").classList.toggle("hidden", !text);
   $("refresh").disabled = busy;
-  $("refresh").innerHTML = icon("refresh") + (busy ? "正在采样" : "刷新采样");
+  $("refresh").innerHTML =
+    icon("refresh") + (busy ? "正在采样" : demo ? "连接我的节点" : "刷新采样");
 }
 function showSample(event) {
   if (event.completed === 1) {
+    cachedView = false;
     snapshot = { nodes: [] };
     streaming = true;
   }
   snapshot.nodes.push(event.node);
+  if ($("drawer").open && selectedNode?.name === event.node.name)
+    showRow(event.node);
   $("updated").textContent =
     "本轮已返回 " + event.completed + " / " + event.total + " 台";
   setStatus("正在刷新 · 列表显示本轮已返回的节点", true);
   render();
 }
 function loadData(data, cached) {
+  cachedView = cached;
   streaming = false;
   completedSnapshot = snapshot = data;
   completedLabel =
-    (cached ? "本地快照" : "本轮采样") +
+    (cached ? "上次采样 · 刷新可查看当前占用" : "本轮采样") +
     "　·　" +
     new Date(data.time).toLocaleString("zh-CN", { hour12: false });
   $("updated").textContent = completedLabel;
@@ -268,6 +326,7 @@ const bridge = (message) =>
 function toggleMode() {
   let menu = $("mode").value === "menu";
   $("menuFields").hidden = !menu;
+  $("group").required = $("account").required = menu;
   $("modehelp").textContent = menu
     ? "每行填一个设备名。支持英文 Group list、Device list、Account list 菜单和常见 Bash 命令提示符。"
     : "每行填一个 Linux 节点的 SSH 别名或 user@host。节点使用已有 SSH 密钥或代理，首次连接前请核对并登记节点主机指纹。";
@@ -284,12 +343,17 @@ function configure(p) {
   profile = p;
   $("gateway").textContent = p?.host || "尚未配置";
   $("disconnect").disabled = !p;
+  demo = false;
+  $("welcome").hidden = !!p;
+  $("dashboard").hidden = !p;
+  $("refresh").hidden = !p;
+  $("detailNav").disabled = !p;
   if (!p) {
-    $("updated").textContent = "添加堡垒机和节点以开始采样";
-    render();
-    editProfile();
+    $("updated").textContent = "首次使用";
+    $("title").textContent = "连接节点雷达";
   } else if (!snapshot.nodes.length)
     $("updated").textContent = "点击刷新采样以连接";
+  if (p) view(detail);
 }
 function settingsError(message) {
   $("formerr").textContent = message;
@@ -299,7 +363,9 @@ function savedProfile(p, changed) {
     completedSnapshot = null;
     streaming = false;
     snapshot = { nodes: [] };
-    render();
+    $("search").value = "";
+    $("sort").value = "gpu";
+    $("capacity").querySelector('[data-count="all"]').click();
   }
   configure(p);
   $("setup").close();
@@ -319,6 +385,38 @@ $("configform").onsubmit = (e) => {
         .filter(Boolean),
     },
   });
+};
+$("connectFirst").onclick = editProfile;
+$("tryDemo").onclick = () => {
+  demo = true;
+  $("gateway").textContent = "离线演示";
+  $("disconnect").disabled = true;
+  cachedView = false;
+  const stamp = new Date().toISOString();
+  const available = [8, 4, 6, 0, 1, 0, 4, 2],
+    cpus = [3.2, 14.8, 5.6, 46.0, 22.1, 33.9, 16.1, 7.3];
+  snapshot = {
+    time: stamp,
+    nodes: available.map((count, i) => ({
+      name: "demo-gpu-" + String(i + 1).padStart(2, "0"),
+      cpu: cpus[i],
+      time: stamp,
+      cards: Array.from({ length: 8 }, (_, id) => ({
+        id,
+        model: "MTT GPU",
+        util: id < count ? 0 : 74,
+        used: id < count ? 0 : 32768,
+        total: 81920,
+      })),
+    })),
+  };
+  $("welcome").hidden = true;
+  $("dashboard").hidden = false;
+  $("refresh").hidden = false;
+  $("detailNav").disabled = false;
+  $("updated").textContent = "离线演示 · 全部为模拟数据";
+  $("refresh").textContent = "连接我的节点";
+  view(false);
 };
 $("settings").onclick = editProfile;
 $("mode").onchange = toggleMode;

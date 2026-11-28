@@ -31,59 +31,92 @@
             <h1 id="title">节点总览</h1>
             <p id="updated">正在读取本地快照…</p>
           </div>
-          <button class="refresh" id="refresh">刷新采样</button>
+          <button class="refresh" id="refresh" hidden>刷新采样</button>
         </header>
         <div id="notice" class="info hidden" role="status"></div>
-        <section class="hero">
-          <div class="heroleft">
-            <div class="kpi">
-              <label>空闲 MUSA 卡</label><strong id="idle">—</strong>
-            </div>
-            <div class="kpi">
-              <label>有空闲卡的节点</label><strong id="available">—</strong>
-            </div>
-          </div>
-          <div class="chart">
-            <div class="graphhead">
-              <span>各节点空闲卡比例</span><span>0–100%</span>
-            </div>
-            <div class="bars" id="bars"></div>
+        <section class="welcome" id="welcome" hidden>
+          <span class="mark welcome-mark" aria-hidden="true"><i></i></span>
+          <h2>这次任务，哪台机器有空闲卡？</h2>
+          <p>
+            连接你的堡垒机，在同一张表里查看 Linux 节点的 CPU、摩尔线程 MUSA
+            卡利用率和显存。
+          </p>
+          <div class="welcome-actions">
+            <button class="refresh" id="connectFirst">连接我的节点</button
+            ><button class="secondary" id="tryDemo">先看演示</button>
           </div>
         </section>
-        <div class="toolbar">
-          <h2>
-            <span id="listTitle">选机列表</span
-            ><span class="badge" id="n">0</span>
-          </h2>
-          <div class="tools">
-            <input
-              id="search"
-              class="controls search"
-              type="search"
-              placeholder="搜索节点或卡号"
-              aria-label="搜索节点或卡号"
-            /><select id="filter" class="controls" aria-label="卡状态筛选">
-              <option value="all">全部状态</option>
-              <option value="free">有空闲卡</option>
-              <option value="full">全卡空闲</option></select
-            ><select id="sort" class="controls" aria-label="排序方式">
-              <option value="gpu">空闲卡优先</option>
-              <option value="cpu">CPU 占用最低</option>
-              <option value="name">节点名称</option>
-            </select>
+        <div id="dashboard" hidden>
+          <section class="hero">
+            <div class="heroleft">
+              <div class="kpi">
+                <label>空闲 MUSA 卡</label><strong id="idle">—</strong>
+              </div>
+              <div class="kpi">
+                <label>有空闲卡的节点</label><strong id="available">—</strong>
+              </div>
+            </div>
+            <div class="candidate">
+              <p id="pickLabel">优先查看</p>
+              <button
+                id="bestNode"
+                type="button"
+                title="查看该节点的每张卡"
+              ></button>
+              <p id="bestInfo"></p>
+            </div>
+          </section>
+          <fieldset class="capacity" id="capacity">
+            <legend>单台需要几张空闲卡？</legend>
+            <div class="choices">
+              <button type="button" data-count="all" aria-pressed="true">
+                不限</button
+              ><button type="button" data-count="free" aria-pressed="false">
+                至少 1 张</button
+              ><button type="button" data-count="2" aria-pressed="false">
+                至少 2 张</button
+              ><button type="button" data-count="4" aria-pressed="false">
+                至少 4 张</button
+              ><button type="button" data-count="8" aria-pressed="false">
+                至少 8 张</button
+              ><button type="button" data-count="full" aria-pressed="false">
+                整机全空
+              </button>
+            </div>
+          </fieldset>
+          <div class="toolbar">
+            <h2>
+              <span id="listTitle">选机列表</span
+              ><span class="badge" id="n">0</span>
+            </h2>
+            <div class="tools">
+              <input
+                id="search"
+                class="controls search"
+                type="search"
+                placeholder="搜索节点或卡号"
+                aria-label="搜索节点或卡号"
+              /><select id="sort" class="controls" aria-label="排序方式">
+                <option value="gpu">空闲卡优先</option>
+                <option value="cpu">CPU 占用最低</option>
+                <option value="name">节点名称</option>
+              </select>
+            </div>
           </div>
+          <p class="legend" id="legend">
+            <b class="dot"></b>空闲卡 · 利用率 0% 且已用显存 0 MiB
+            <b class="dot busy"></b>有占用
+          </p>
+          <div class="wrap">
+            <table>
+              <thead id="head"></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p class="help">
+            空闲状态取自各节点的采样时刻。调度系统可能已预留部分卡。
+          </p>
         </div>
-        <p class="legend" id="legend">
-          <b class="dot"></b>空闲卡 · 利用率 0% 且已用显存 0 MiB
-          <b class="dot busy"></b>有占用
-        </p>
-        <div class="wrap">
-          <table>
-            <thead id="head"></thead>
-            <tbody id="rows"></tbody>
-          </table>
-        </div>
-        <p class="help">数据为逐台采样的瞬时读数，调度预留情况需另行确认。</p>
       </main>
     </div>
     <dialog id="drawer">
@@ -92,6 +125,12 @@
         <button class="close" id="close" aria-label="关闭">×</button>
       </header>
       <p class="detailnote" id="dnote"></p>
+      <div class="detail-actions">
+        <button type="button" id="copyName" class="secondary">复制节点名</button
+        ><button type="button" id="copyCards" class="secondary">
+          复制空闲卡号</button
+        ><span id="copyStatus" role="status"></span>
+      </div>
       <div class="wrap">
         <table>
           <thead>
@@ -109,10 +148,10 @@
     <dialog id="setup">
       <form id="configform">
         <header><h2>连接设置</h2></header>
-        <label for="mode">堡垒机类型</label
+        <label for="mode">平时怎样进入节点？</label
         ><select id="mode">
-          <option value="jump">标准 SSH 跳板</option>
-          <option value="menu">设备菜单 · 项目组 → 设备 → 账号</option>
+          <option value="jump">通过 SSH 命令或别名跳转</option>
+          <option value="menu">登录后从设备菜单选机器</option>
         </select>
         <label for="host">堡垒机账号与地址</label
         ><input
