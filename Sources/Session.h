@@ -8,5 +8,7 @@ typedef void (^NREvent)(NSString *kind, NSDictionary *payload);
 - (void)disconnect;
 @end
 NSString *_Nullable NRValidateProfile(NSDictionary *profile);
+NSArray *_Nullable NRReadNodeFile(NSString *path,
+                                  NSString *_Nullable *_Nonnull problem);
 NSDictionary *NRParseSample(NSString *name, NSString *output);
 NS_ASSUME_NONNULL_END

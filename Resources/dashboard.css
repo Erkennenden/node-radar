@@ -662,3 +662,18 @@ dialog h2 {
     padding: 12px 0 0;
   }
 }
+
+#menuFields {
+  margin-top: 14px;
+}
+#menuFields summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+#fileFields {
+  margin-top: 10px;
+}
+#inventoryPath {
+  overflow-wrap: anywhere;
+}

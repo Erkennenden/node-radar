@@ -169,7 +169,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                     }
                     if ([kind isEqual:@"result"]) {
                       m.busy = NO;
-                      BOOL usable = NO;
+                      BOOL usable = [payload[@"nodes"] count] == 0;
                       for (NSDictionary *node in payload[@"nodes"])
                         if (node[@"cpu"] != NSNull.null ||
                             [node[@"cards"] count]) {
@@ -214,6 +214,20 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
         [record[@"profile"] isEqual:self.profile] &&
         [record[@"data"][@"nodes"] isKindOfClass:NSArray.class])
       [self display:record[@"data"] cached:YES];
+  } else if ([msg.body isEqual:@"chooseInventory"]) {
+    NSOpenPanel *panel = NSOpenPanel.openPanel;
+    panel.canChooseFiles = YES;
+    panel.canChooseDirectories = NO;
+    panel.allowsMultipleSelection = NO;
+    panel.message = @"选择 UTF-8 文本清单，每行一个节点。刷新时会重新读取。";
+    [panel
+        beginSheetModalForWindow:self.window
+               completionHandler:^(NSModalResponse response) {
+                 if (response == NSModalResponseOK)
+                   [self script:[NSString
+                                    stringWithFormat:@"inventoryChosen(%@)",
+                                                     jsonText(panel.URL.path)]];
+               }];
   } else if ([msg.body isEqual:@"refresh"]) {
     [self refresh];
   } else if ([msg.body isEqual:@"disconnect"]) {

@@ -5,6 +5,40 @@ static BOOL matches(NSString *value, NSString *pattern) {
   return [value rangeOfString:pattern options:NSRegularExpressionSearch]
              .location != NSNotFound;
 }
+static BOOL validTarget(NSString *name) {
+  return matches(
+      name,
+      @"\\A(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*\\z");
+}
+NSArray *NRReadNodeFile(NSString *path, NSString **problem) {
+  NSError *err = nil;
+  NSString *content = [NSString stringWithContentsOfFile:path
+                                                encoding:NSUTF8StringEncoding
+                                                   error:&err];
+  if (!content) {
+    *problem = @"无法读取节点清单，请在连接设置重新选择 UTF-8 文本文件。";
+    return nil;
+  }
+  NSMutableOrderedSet *names = [NSMutableOrderedSet orderedSet];
+  NSUInteger lineNumber = 0;
+  for (NSString *line in [content componentsSeparatedByString:@"\n"]) {
+    lineNumber++;
+    NSString *name = [[[line componentsSeparatedByString:@"#"] firstObject]
+        stringByTrimmingCharactersInSet:NSCharacterSet
+                                            .whitespaceAndNewlineCharacterSet];
+    if (!name.length)
+      continue;
+    if (!validTarget(name)) {
+      *problem = [NSString
+          stringWithFormat:
+              @"节点清单第 %lu 行格式无效，每行填写一个 SSH 别名或 user@host。",
+              (unsigned long)lineNumber];
+      return nil;
+    }
+    [names addObject:name];
+  }
+  return names.array;
+}
 NSString *NRValidateProfile(NSDictionary *p) {
   if (![p isKindOfClass:NSDictionary.class])
     return @"连接配置无效。";
@@ -14,22 +48,29 @@ NSString *NRValidateProfile(NSDictionary *p) {
   BOOL menu = [p[@"mode"] isEqual:@"menu"];
   if (!menu && ![p[@"mode"] isEqual:@"jump"])
     return @"请选择连接方式。";
-  NSString *target =
-      @"\\A(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*\\z";
-  if (!matches(p[@"host"], target))
+  NSString *scope = p[@"scope"] ?: @"manual";
+  if (![scope isEqual:@"all"] && ![scope isEqual:@"manual"])
+    return @"请选择观测范围。";
+  BOOL all = [scope isEqual:@"all"];
+  if (!validTarget(p[@"host"]))
     return @"请填写 SSH 别名、主机名或 user@host。自定义端口可写在 SSH "
            @"配置里。";
   if (menu &&
-      (![p[@"group"] length] ||
-       [p[@"group"] rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet]
-               .location != NSNotFound ||
-       !matches(p[@"account"], @"\\A[A-Za-z0-9_][A-Za-z0-9_.-]*\\z")))
-    return @"请填写菜单里的项目组名和节点登录账号。";
+      (((!all && ![p[@"group"] length]) ||
+        [p[@"group"] rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet]
+                .location != NSNotFound) ||
+       ([p[@"account"] length] &&
+        !matches(p[@"account"], @"\\A[A-Za-z0-9_][A-Za-z0-9_.-]*\\z"))))
+    return @"请检查项目组名和节点登录账号。指定节点模式需要项目组名。";
   NSArray *nodes = p[@"nodes"];
-  if (![nodes isKindOfClass:NSArray.class] || !nodes.count)
-    return @"请至少填写一个节点。";
+  if (![nodes isKindOfClass:NSArray.class] || (!all && !nodes.count))
+    return @"请填写指定节点。";
+  if (all && !menu &&
+      (![p[@"inventoryFile"] isKindOfClass:NSString.class] ||
+       ![p[@"inventoryFile"] isAbsolutePath]))
+    return @"请选择这个跳板的节点清单文件。";
   for (id node in nodes) {
-    if (![node isKindOfClass:NSString.class] || !matches(node, target) ||
+    if (![node isKindOfClass:NSString.class] || !validTarget(node) ||
         (menu && [node containsString:@"@"]))
       return @"节点名称格式无效。菜单模式请填写设备名，跳板模式可用 user@host "
              @"或 SSH 别名。";
@@ -208,16 +249,19 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   return @"SSH "
          @"登录未完成。请检查网络、堡垒机地址、主机指纹和认证信息，然后重试。";
 }
-- (NSDictionary *)collect:(NSString *)name {
-  NSString *problem = nil, *text = @"";
+- (NSString *)adapter:(NSString *)mode
+                group:(NSString *)group
+                 name:(NSString *)name
+              address:(NSString *)address
+                error:(NSString **)error {
+  NSString *text = @"";
   NSTask *task = [NSTask new];
   NSPipe *output = [NSPipe pipe];
   task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/expect"];
   task.arguments = @[
-    [NSBundle.mainBundle pathForResource:@"collect" ofType:@"exp"],
-    self.profile[@"mode"], self.profile[@"host"], self.socket,
-    self.profile[@"group"], self.profile[@"account"], name,
-    [NSBundle.mainBundle pathForResource:@"sample" ofType:@"sh"]
+    [NSBundle.mainBundle pathForResource:@"collect" ofType:@"exp"], mode,
+    self.profile[@"host"], self.socket, group, self.profile[@"account"], name,
+    [NSBundle.mainBundle pathForResource:@"sample" ofType:@"sh"], address
   ];
   NSMutableDictionary *env =
       [NSProcessInfo.processInfo.environment mutableCopy];
@@ -232,28 +276,117 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
     [self forget:task];
     text = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding]
                ?: @"";
-    if (task.terminationStatus)
-      problem =
-          [[text componentsSeparatedByCharactersInSet:NSCharacterSet
-                                                          .newlineCharacterSet]
-              firstObject];
-  } else
-    problem = err.localizedDescription ?: @"会话已断开";
-  if (problem)
-    return @{
-      @"name" : name,
-      @"time" : timestamp(),
-      @"cpu" : NSNull.null,
-      @"cards" : @[],
-      @"error" : problem.length ? problem : @"SSH 采样失败"
-    };
-  return NRParseSample(name, text);
+    if (task.terminationStatus) {
+      NSString *detail =
+          [text stringByTrimmingCharactersInSet:
+                    NSCharacterSet.whitespaceAndNewlineCharacterSet];
+      *error = detail.length ? detail : @"SSH 菜单会话已结束。";
+      return nil;
+    }
+    return text;
+  }
+  *error = err.localizedDescription ?: @"会话已断开";
+  return nil;
+}
+- (NSArray *)targets:(NSString **)error {
+  BOOL all = [self.profile[@"scope"] isEqual:@"all"];
+  BOOL menu = [self.profile[@"mode"] isEqual:@"menu"];
+  NSMutableArray *targets = [NSMutableArray array];
+  NSString *group = self.profile[@"group"];
+  if (!all || !menu) {
+    NSArray *names = all ? NRReadNodeFile(self.profile[@"inventoryFile"], error)
+                         : self.profile[@"nodes"];
+    if (!names)
+      return nil;
+    for (NSString *name in names)
+      [targets addObject:@{@"name" : name, @"group" : group, @"address" : @""}];
+    return targets;
+  }
+  NSArray *groups = @[ group ];
+  if (!group.length) {
+    NSString *text = [self adapter:@"groups"
+                             group:@""
+                              name:@""
+                           address:@""
+                             error:error];
+    if (!text)
+      return nil;
+    groups =
+        [text componentsSeparatedByCharactersInSet:NSCharacterSet
+                                                       .newlineCharacterSet];
+  }
+  NSMutableSet *seen = [NSMutableSet set];
+  NSCountedSet *counts = [NSCountedSet set];
+  for (NSString *g in groups) {
+    if (!g.length)
+      continue;
+    if (self.stopped) {
+      *error = @"会话已断开";
+      return nil;
+    }
+    NSString *text = [self adapter:@"devices"
+                             group:g
+                              name:@""
+                           address:@""
+                             error:error];
+    if (!text)
+      return nil;
+    for (NSString *line in
+         [text componentsSeparatedByCharactersInSet:NSCharacterSet
+                                                        .newlineCharacterSet]) {
+      if (!line.length)
+        continue;
+      NSArray *fields = [line componentsSeparatedByString:@"\t"];
+      if (fields.count != 2) {
+        *error = @"设备列表格式无法识别。";
+        return nil;
+      }
+      if ([seen containsObject:fields])
+        continue;
+      [seen addObject:fields];
+      [counts addObject:fields[1]];
+      [targets addObject:[@{
+                 @"address" : fields[0],
+                 @"name" : fields[1],
+                 @"group" : g
+               } mutableCopy]];
+    }
+  }
+  for (NSMutableDictionary *route in targets)
+    if ([counts countForObject:route[@"name"]] > 1)
+      route[@"display"] = [NSString
+          stringWithFormat:@"%@ (%@)", route[@"name"], route[@"address"]];
+  return targets;
+}
+- (NSDictionary *)collect:(NSDictionary *)route {
+  NSString *error = nil;
+  NSString *text = [self adapter:self.profile[@"mode"]
+                           group:route[@"group"]
+                            name:route[@"name"]
+                         address:route[@"address"]
+                           error:&error];
+  NSString *label = route[@"display"] ?: route[@"name"];
+  NSMutableDictionary *row =
+      text ? [NRParseSample(label, text) mutableCopy] : [@{
+        @"name" : label,
+        @"cpu" : NSNull.null,
+        @"cards" : @[],
+        @"time" : timestamp(),
+        @"error" : error ?: @"节点采样失败"
+      } mutableCopy];
+  row[@"hostname"] = route[@"name"];
+  return row;
 }
 - (void)refreshWithPrevious:(NSArray *)previous {
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     NSString *err = [self connect];
     if (err) {
       [self send:@"error" payload:@{@"message" : err}];
+      return;
+    }
+    NSArray *targets = [self targets:&err];
+    if (!targets) {
+      [self send:@"error" payload:@{@"message" : err ?: @"无法读取节点清单。"}];
       return;
     }
     NSMutableDictionary *ranks = [NSMutableDictionary dictionary];
@@ -267,22 +400,25 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
         [node[@"cpu"] isKindOfClass:NSNumber.class] ? node[@"cpu"] : @101
       ];
     }
-    NSArray *nodes = [self.profile[@"nodes"]
+    NSArray *nodes = [targets
         sortedArrayWithOptions:NSSortStable
-               usingComparator:^NSComparisonResult(NSString *a, NSString *b) {
-                 NSArray *left = ranks[a] ?: @[ @0, @101 ],
-                         *right = ranks[b] ?: @[ @0, @101 ];
+               usingComparator:^NSComparisonResult(NSDictionary *a,
+                                                   NSDictionary *b) {
+                 NSArray *left = ranks[a[@"display"] ?: a[@"name"]]
+                                     ?: @[ @0, @101 ],
+                         *right = ranks[b[@"display"] ?: b[@"name"]]
+                                      ?: @[ @0, @101 ];
                  NSComparisonResult result = [left[0] compare:right[0]];
                  return result != NSOrderedSame ? result
                                                 : [left[1] compare:right[1]];
                }];
     NSMutableArray *rows = [NSMutableArray array];
-    for (NSString *name in nodes) {
+    for (NSDictionary *target in nodes) {
       [self.queue addOperationWithBlock:^{
         @autoreleasepool {
           if (self.stopped)
             return;
-          NSDictionary *row = [self collect:name];
+          NSDictionary *row = [self collect:target];
           @synchronized(rows) {
             [rows addObject:row];
             [self send:@"node"

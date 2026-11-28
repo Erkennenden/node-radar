@@ -19,6 +19,42 @@ int main(int argc, const char *argv[]) {
     NSCAssert(NRValidateProfile(p) == nil, @"menu profile");
     p[@"nodes"] = @[ @"compute-a", @"compute-a" ];
     NSCAssert(NRValidateProfile(p) != nil, @"duplicate nodes");
+    p[@"scope"] = @"all";
+    p[@"nodes"] = @[];
+    p[@"group"] = @"";
+    p[@"account"] = @"";
+    NSCAssert(NRValidateProfile(p) == nil,
+              @"all authorized menu nodes without manual names");
+    p[@"mode"] = @"jump";
+    NSCAssert(NRValidateProfile(p) != nil,
+              @"plain SSH requires an inventory source");
+    NSString *file = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    p[@"inventoryFile"] = file;
+    NSCAssert(NRValidateProfile(p) == nil,
+              @"an inventory file supplies jump targets");
+    NSString *problem = nil;
+    [@"# approved nodes\nnode-a\nnode-a\nuser@node-b # note\r\n"
+        writeToFile:file
+         atomically:YES
+           encoding:NSUTF8StringEncoding
+              error:nil];
+    NSArray *expected = @[ @"node-a", @"user@node-b" ];
+    NSCAssert([NRReadNodeFile(file, &problem) isEqual:expected],
+              @"clean inventory records");
+    [@"node-c\n" writeToFile:file
+                  atomically:YES
+                    encoding:NSUTF8StringEncoding
+                       error:nil];
+    NSCAssert([NRReadNodeFile(file, &problem) isEqual:@[ @"node-c" ]],
+              @"re-read after inventory changes");
+    [@"-not-a-host\n" writeToFile:file
+                       atomically:YES
+                         encoding:NSUTF8StringEncoding
+                            error:nil];
+    NSCAssert(NRReadNodeFile(file, &problem) == nil && problem.length,
+              @"invalid inventory fails explicitly");
+    [[NSFileManager defaultManager] removeItemAtPath:file error:nil];
     NSString *sample =
         @"NR_CPU 3.2\n0   MTT GPU |0000:31:00.0 |0%   0MiB(81920MiB)\n1   MTT "
         @"GPU |0000:32:00.0 |N/A  500MiB(81920MiB)\n";

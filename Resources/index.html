@@ -160,22 +160,38 @@
           placeholder="user@bastion.example.org 或 SSH 别名"
           spellcheck="false"
         />
-        <div id="menuFields">
-          <label for="group">菜单中的项目组</label
-          ><input id="group" placeholder="完整的项目组名称" /><label
-            for="account"
-            >节点登录账号</label
-          ><input id="account" spellcheck="false" />
-        </div>
-        <label for="nodes">要观测的节点</label
-        ><textarea
-          id="nodes"
-          rows="4"
-          required
-          spellcheck="false"
-          placeholder="gpu-01&#10;gpu-02"
-        ></textarea>
+        <label for="scope">观测范围</label>
+        <select id="scope">
+          <option value="all">全观测 · 全部节点</option>
+          <option value="manual">只看指定节点</option>
+        </select>
         <p id="modehelp" class="help"></p>
+        <div id="manualFields" hidden>
+          <label for="nodes">指定节点（每行一个）</label>
+          <textarea
+            id="nodes"
+            rows="3"
+            spellcheck="false"
+            placeholder="gpu-01&#10;gpu-02"
+          ></textarea>
+        </div>
+        <div id="fileFields" hidden>
+          <button type="button" class="secondary" id="chooseInventory">
+            选择节点清单…
+          </button>
+          <p id="inventoryPath" class="help"></p>
+        </div>
+        <details id="menuFields">
+          <summary>项目组与登录账号</summary>
+          <label for="group">项目组</label
+          ><input id="group" placeholder="留空读取所有可见项目组" />
+          <label for="account">节点登录账号</label
+          ><input
+            id="account"
+            spellcheck="false"
+            placeholder="只有一个 SSH 账号时可留空"
+          />
+        </details>
         <p class="help">
           首次刷新时登录。App 打开期间可复用 SSH
           会话；配置和最近的采样保存在这台 Mac 上。

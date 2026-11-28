@@ -251,7 +251,8 @@ $("capacity").onclick = (event) => {
     b.setAttribute("aria-pressed", String(b === pick));
   render();
 };
-$("copyName").onclick = () => copySelection(selectedNode?.name);
+$("copyName").onclick = () =>
+  copySelection(selectedNode?.hostname ?? selectedNode?.name);
 $("copyCards").onclick = () =>
   copySelection(
     selectedNode?.cards
@@ -323,19 +324,37 @@ function loadData(data, cached) {
 let profile = null;
 const bridge = (message) =>
   window.webkit.messageHandlers.monitor.postMessage(message);
+let inventoryFile = "";
+function inventoryChosen(path) {
+  inventoryFile = path;
+  $("inventoryPath").textContent = path || "尚未选择文件";
+  $("formerr").textContent = "";
+}
 function toggleMode() {
-  let menu = $("mode").value === "menu";
+  const menu = $("mode").value === "menu";
+  const all = $("scope").value === "all";
+  $("manualFields").hidden = all;
+  $("nodes").required = !all;
+  $("fileFields").hidden = menu || !all;
   $("menuFields").hidden = !menu;
-  $("group").required = $("account").required = menu;
+  $("menuFields").open =
+    menu && (!all || !!$("group").value || !!$("account").value);
+  $("group").required = menu && !all;
+  $("group").placeholder = all ? "留空读取所有可见项目组" : "完整的项目组名称";
   $("modehelp").textContent = menu
-    ? "每行填一个设备名。支持英文 Group list、Device list、Account list 菜单和常见 Bash 命令提示符。"
-    : "每行填一个 Linux 节点的 SSH 别名或 user@host。节点使用已有 SSH 密钥或代理，首次连接前请核对并登记节点主机指纹。";
+    ? all
+      ? "每次刷新都会读取授权设备菜单，包含分页里的节点。限定项目组或指定登录账号时，展开下方选项。"
+      : "填写项目组和想看的设备名。"
+    : all
+      ? "标准 SSH 跳板没有统一的设备目录。选择已有的 UTF-8 节点清单，每行一个 SSH 别名或 user@host，刷新时自动重读。"
+      : "每行填一个 SSH 别名或 user@host。";
 }
 function editProfile() {
-  $("mode").value = profile?.mode || "jump";
-  for (let k of ["host", "group", "account"]) $(k).value = profile?.[k] || "";
+  $("mode").value = profile?.mode || "menu";
+  $("scope").value = profile ? profile.scope || "manual" : "all";
+  for (const k of ["host", "group", "account"]) $(k).value = profile?.[k] || "";
   $("nodes").value = (profile?.nodes || []).join("\n");
-  $("formerr").textContent = "";
+  inventoryChosen(profile?.inventoryFile || "");
   toggleMode();
   $("setup").showModal();
 }
@@ -373,6 +392,12 @@ function savedProfile(p, changed) {
 }
 $("configform").onsubmit = (e) => {
   e.preventDefault();
+  const all = $("scope").value === "all",
+    menu = $("mode").value === "menu";
+  if (all && !menu && !inventoryFile) {
+    settingsError("请选择要观测的节点清单文件。");
+    return;
+  }
   bridge({
     action: "save",
     profile: {
@@ -380,9 +405,13 @@ $("configform").onsubmit = (e) => {
       host: $("host").value.trim(),
       group: $("group").value.trim(),
       account: $("account").value.trim(),
-      nodes: $("nodes")
-        .value.split(/[,\s]+/)
-        .filter(Boolean),
+      scope: $("scope").value,
+      inventoryFile: !menu && all ? inventoryFile : "",
+      nodes: all
+        ? []
+        : $("nodes")
+            .value.split(/[,\s]+/)
+            .filter(Boolean),
     },
   });
 };
@@ -419,7 +448,8 @@ $("tryDemo").onclick = () => {
   view(false);
 };
 $("settings").onclick = editProfile;
-$("mode").onchange = toggleMode;
+$("mode").onchange = $("scope").onchange = toggleMode;
+$("chooseInventory").onclick = () => bridge("chooseInventory");
 $("cancelSetup").onclick = () => $("setup").close();
 $("disconnect").onclick = () => bridge("disconnect");
 $("refresh").onclick = () => {

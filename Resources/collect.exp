@@ -1,7 +1,7 @@
 # One logical SSH session on the app-owned authenticated master.
 log_user 0
 set timeout 16
-lassign $argv mode bastion socket group account target sensorFile
+lassign $argv mode bastion socket group account target sensorFile targetAddress
 proc fail {message} {puts stderr $message; exit 1}
 proc literal {s} {regsub -all {[][(){}.*+?^$|\\]} $s {\\&}}
 proc menu {pattern} {
@@ -11,44 +11,84 @@ proc menu {pattern} {
         eof {fail "SSH 会话结束，请检查节点权限和连接方式"}
     }
 }
-proc page {number} {
-    set expr [format {(?s)Device list.*?[^0-9]%d / ([0-9]+)(?=[^0-9])} $number]
-    set raw [menu $expr]
-    regsub -all {\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][0B]|\x08} $raw { } raw
-    return $raw
-}
 set f [open $sensorFile r]
 set cmd [read $f]
 close $f
 set cmd [string trim $cmd]
-if {$mode eq "menu"} {
+# Parse numbered records up to the pager, preserving spaces in asset labels.
+proc readPage {kind number} {
+    set pagePattern [expr {$number == 1 ? {(?:0|1)} : $number}]
+    set expr [format {(?s)%s list.*?[^0-9]%s / ([0-9]+)(?=[^0-9])} $kind $pagePattern]
+    set raw [menu $expr]
+    regexp {([0-9]+) / ([0-9]+)$} $raw _ current last
+    regsub -all {\x1b\[[0-9;]*[HdfABCD]|\r|\x08} $raw "\n" raw
+    regsub -all {\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][0B]} $raw {} raw
+    set records {}
+    foreach line [split $raw "\n"] {
+        if {![regexp {^[ \t]*x?[ \t]*([0-9]+)[ \t]+(.+)$} $line _ slot value]} continue
+        set value [string trim $value]
+        if {[regexp {^/\s*\d+$} $value]} continue
+        switch $kind {
+            Group {set label $value; set address ""}
+            Device {
+                if {![regexp {^(\S+)\s+(.+)$} $value _ address label]} {fail "无法识别设备列表中的一行"}
+            }
+            Account {
+                if {![regexp {^\[\s*ssh\s*:\s*[0-9]+\s*\]\s+(\S+)$} $value _ label]} continue
+                set address ""
+            }
+        }
+        if {[regexp {[[:cntrl:]]} "$label$address"]} {fail "菜单含有不支持的控制字符"}
+        lappend records [list $slot $label $address]
+    }
+    return [list $records $last]
+}
+proc browse {kind operation wanted {ip ""}} {
+    set seen {}
+    for {set page 1} {1} {incr page} {
+        lassign [readPage $kind $page] records last
+        foreach entry $records {
+            lassign $entry slot label address
+            if {$operation eq "list"} {
+                if {$kind eq "Device"} {puts "$address\t$label"} else {puts $label}
+            } elseif {$wanted ne "" && $label eq $wanted && ($ip eq "" || $ip eq $address)} {
+                send -- "$slot\r"
+                return $label
+            } elseif {$operation eq "single"} {
+                lappend seen [list $slot $label]
+            }
+        }
+        if {$page >= $last} break
+        if {$operation eq "single" && $last > 1} {fail "此节点的账号有多页，请在连接设置指定登录账号"}
+        send -- "\x1bOC"
+    }
+    if {$operation eq "list"} return
+    if {$operation eq "single" && [llength $seen]==1} {
+        lassign [lindex $seen 0] slot label
+        send -- "$slot\r"; return $label
+    }
+    if {$kind eq "Account"} {fail "请在连接设置指定此节点可用的 SSH 登录账号"}
+    fail "授权菜单中找不到指定的项目组或节点"
+}
+if {$mode in {menu groups devices}} {
     spawn -noecho /usr/bin/ssh -S $socket -o BatchMode=yes -o ProxyCommand=/usr/bin/false -tt -- $bastion
     match_max 131072
     stty rows 65 columns 150 < $spawn_out(slave,name)
-    # Menu output uses cursor positioning between columns.
-    set groupExpr [format {(?s)Group list.*?[^0-9]([0-9]+)[ \t]+%s(?:\x1b|[ \t]*\r?\n|[ \t]{2,})} [literal $group]]
-    set heading [menu $groupExpr]
-    if {![regexp -- $groupExpr $heading _ slot]} {fail "找不到项目组"}
-    send -- "$slot\r"
-    set found 0
-    set asset [format {\m([0-9]+)\s+[^\s]+\s+%s(?=\s|$)} [literal $target]]
-    for {set n 1} {1} {incr n} {
-        set body [page $n]
-        if {[regexp -- $asset $body _ slot]} {set found 1; break}
-        regexp {([0-9]+) / ([0-9]+)$} $body _ current last
-        if {$current >= $last} break
-        send -- "\x1bOC"
+    if {$mode eq "groups"} {
+        browse Group list ""
+    } else {
+        browse Group select $group
+        if {$mode eq "devices"} {
+            browse Device list ""
+        } else {
+            browse Device select $target $targetAddress
+            if {$account eq ""} {set account [browse Account single ""]} else {browse Account select $account}
+            menu [format {%s@[^\r\n ]+:[^\r\n]*?[#$] } [literal $account]]
+            send -- [join [split $cmd "\n"] "; "]
+            send -- "\r"
+        }
     }
-    if {!$found} {fail "项目组里没有找到这个节点"}
-    send -- "$slot\r"
-    set accountExpr [format {(?s)Account list.*?[^0-9]([0-9]+)\s+\[\s*ssh\s*:\s*[0-9]+\s*\]\s+%s(?:\x1b|[ \t]*\r?\n|[ \t]{2,})} [literal $account]]
-    set heading [menu $accountExpr]
-    regexp -- $accountExpr $heading _ slot
-    send -- "$slot\r"
-    menu [format {%s@[^\r\n ]+:[^\r\n]*?[#$] } [literal $account]]
-    # Each line of the bundled resource is a complete shell statement.
-    send -- [join [split $cmd "\n"] "; "]
-    send -- "\r"
+    if {$mode ne "menu"} {catch {close}; catch {wait}; exit 0}
 } else {
     # socket and bastion are application-generated or strictly validated.
     # OpenSSH expands the target alias and port using the user's SSH config.
