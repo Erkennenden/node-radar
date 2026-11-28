@@ -7,8 +7,7 @@ let cardFilter = "all",
   cachedView = false;
 function matchesCapacity(node) {
   if (cardFilter === "all") return true;
-  if (cardFilter === "full")
-    return node.cards.length > 0 && idle(node) === node.cards.length;
+  if (cardFilter === "full") return node.allFree;
   return idle(node) >= (cardFilter === "free" ? 1 : Number(cardFilter));
 }
 const escapeHTML = (x) =>
@@ -41,13 +40,10 @@ const known = (c) => c.util != null && c.used != null,
   percent = (x) => (x == null ? "—" : x.toFixed(1) + "%"),
   time = (x) =>
     x ? new Date(x).toLocaleTimeString("zh-CN", { hour12: false }) : "—";
-const cardmem = (c) =>
-  c.used == null
-    ? "—"
-    : (c.used / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) +
-      " / " +
-      (c.total / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) +
-      " GiB";
+const gib = (mib) => mib == null ? "—" :
+  (mib / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 3 });
+const cardmem = (c) => c.used == null && c.total == null ? "—" :
+  gib(c.used) + " / " + gib(c.total) + " GiB";
 function cardInfo(c) {
   return (
     "卡 " +
@@ -60,8 +56,25 @@ function cardInfo(c) {
     cardmem(c)
   );
 }
+function vendorGroups(node) {
+  const groups = new Map();
+  for (const c of node.cards) {
+    const vendor = c.vendor ?? "MUSA"; // Snapshots through v0.3 only contain MUSA cards.
+    if (!groups.has(vendor)) groups.set(vendor, []);
+    groups.get(vendor).push(c);
+  }
+  for (const vendor of node.gpuErrors || [])
+    if (!groups.has(vendor)) groups.set(vendor, []);
+  if (!groups.size) groups.set("", []);
+  const allFree = !node.gpuErrors?.length && node.cards.length > 0 && node.cards.every(free);
+  return Array.from(groups, ([vendor, cards]) => ({
+    ...node, vendor, cards, allFree,
+    error: vendor && !cards.length ? vendor + " 采样未返回卡数据" : node.error,
+  }));
+}
 function list() {
-  let nodes = [...snapshot.nodes],
+  const vendor = $("vendor").value;
+  let nodes = snapshot.nodes.flatMap(vendorGroups).filter(n => vendor === "all" || n.vendor === vendor),
     mode = $("sort").value;
   nodes.sort(
     (a, b) =>
@@ -158,7 +171,7 @@ function showRow(node) {
   $("copyCards").disabled = !idle(node);
   $("dname").textContent = node.name;
   $("dnote").textContent =
-    "CPU " +
+    (node.vendor ? node.vendor + "　·　" : "") + "CPU " +
     percent(node.cpu) +
     "　·　" +
     time(node.time) +
@@ -207,9 +220,9 @@ function render() {
     ? cards.filter(free).length + "<small> / " + cards.length + " 张</small>"
     : "—";
   $("available").innerHTML = all.length
-    ? all.filter((n) => idle(n) > 0).length +
+    ? new Set(all.filter((n) => idle(n) > 0).map(n => n.name)).size +
       "<small> / " +
-      all.length +
+      new Set(all.map(n => n.name)).size +
       " 台</small>"
     : "—";
   let nodes = all.filter(matchesCapacity);
@@ -235,25 +248,25 @@ function render() {
       : "本轮候选节点";
   $("bestNode").textContent = best
     ? best.name + "  ›"
-    : all.length
+    : snapshot.nodes.length
       ? "暂无匹配节点"
       : "等待读数";
   $("bestNode").disabled = !best;
   $("bestNode").onclick = best ? () => showRow(best) : null;
   $("bestInfo").textContent = best
-    ? "空闲卡号 " +
+    ? best.vendor + " 空闲卡号 " +
       best.cards
         .filter(free)
         .map((c) => c.id)
         .join(", ") +
       "  ·  CPU " +
       percent(best.cpu)
-    : all.length
-      ? "可调整卡数或刷新后再看。"
+    : snapshot.nodes.length
+      ? "可调整厂商、卡数或刷新后再看。"
       : "刷新后会优先列出空闲卡较多的机器。";
   let headers = detail
-    ? ["节点", "卡号", "型号", "MUSA 利用率", "显存已用 / 总量"]
-    : ["节点", "空闲卡", "MUSA 卡号", "CPU 占用", "采样时间"];
+    ? ["节点 / 厂商", "卡号", "型号", "GPU 利用率", "显存已用 / 总量"]
+    : ["节点 / 厂商", "空闲卡", "GPU 卡号", "CPU 占用", "采样时间"];
   $("head").innerHTML =
     "<tr>" +
     headers
@@ -270,15 +283,17 @@ function render() {
   let lines = [];
   for (const n of nodes) {
     let name = escapeHTML(n.name);
+    const vendor = escapeHTML(n.vendor);
+    const label = name + (vendor ? '<small class="vendor-label">' + vendor + '</small>' : '');
     let row = (items) =>
-      '<tr tabindex="0" data-name="' + name + '">' + items + "</tr>";
+      '<tr tabindex="0" data-name="' + name + '" data-vendor="' + vendor + '">' + items + "</tr>";
     if (detail) {
       for (const c of n.cards) {
         if (!matching(n, c) || (f !== "all" && !free(c))) continue;
         lines.push(
           row(
             '<td class="name">' +
-              name +
+              label +
               "</td><td>" +
               chip(c) +
               "</td><td>" +
@@ -295,7 +310,7 @@ function render() {
       lines.push(
         row(
           '<td class="name">' +
-            name +
+            label +
             '</td><td class="count">' +
             (n.cards.length ? idle(n) + " / " + n.cards.length : "—") +
             '</td><td><span class="cards">' +
@@ -319,7 +334,7 @@ function render() {
 function view(d) {
   detail = d;
   $("title").textContent = d ? "逐卡明细" : "节点总览";
-  $("listTitle").textContent = d ? "MUSA 卡列表" : "选机列表";
+  $("listTitle").textContent = d ? "GPU 卡列表" : "选机列表";
   if (!profile && !demo) $("title").textContent = "连接节点雷达";
   $("overview").classList.toggle("on", !d);
   $("detailNav").classList.toggle("on", d);
@@ -328,7 +343,7 @@ function view(d) {
 }
 $("overview").onclick = () => view(false);
 $("detailNav").onclick = () => view(true);
-$("sort").onchange = $("search").oninput = render;
+$("vendor").onchange = $("sort").onchange = $("search").oninput = render;
 $("capacity").onclick = (event) => {
   const pick = event.target.closest("button[data-count]");
   if (!pick) return;
@@ -351,7 +366,11 @@ function copySelection(text) {
 }
 function pick(e) {
   let r = e.target.closest("tr[data-name]");
-  if (r) showRow(snapshot.nodes.find((n) => n.name === r.dataset.name));
+  if (r) {
+    const node = snapshot.nodes.find(n => n.name === r.dataset.name);
+    const group = node && vendorGroups(node).find(n => n.vendor === r.dataset.vendor);
+    if (group) showRow(group);
+  }
 }
 $("rows").onclick = pick;
 $("rows").onkeydown = (e) => {
@@ -387,8 +406,11 @@ function showSample(event) {
     streaming = true;
   }
   snapshot.nodes.push(event.node);
-  if ($("drawer").open && selectedNode?.name === event.node.name)
-    showRow(event.node);
+  if ($("drawer").open && selectedNode?.name === event.node.name) {
+    const group = vendorGroups(event.node).find(n => n.vendor === selectedNode.vendor);
+    showRow(group || { ...event.node, cards: [], vendor: selectedNode.vendor,
+      error: event.node.error || "本轮未读到该厂商的卡数据" });
+  }
   $("updated").textContent =
     "本轮已返回 " + event.completed + " / " + event.total + " 台";
   setStatus("正在刷新 · 列表显示本轮已返回的节点", true);
@@ -470,6 +492,7 @@ function savedProfile(p, changed) {
     snapshot = { nodes: [] };
     $("search").value = "";
     $("sort").value = "gpu";
+    $("vendor").value = "all";
     $("capacity").querySelector('[data-count="all"]').click();
   }
   configure(p);
@@ -531,7 +554,8 @@ $("tryDemo").onclick = () => {
       },
       cards: Array.from({ length: 8 }, (_, id) => ({
         id,
-        model: "MTT GPU",
+        vendor: i % 2 ? "NVIDIA" : "MUSA",
+        model: i % 2 ? "NVIDIA A100-SXM4-80GB" : "MTT GPU",
         util: id < count ? 0 : 74,
         used: id < count ? 0 : 32768,
         total: 81920,

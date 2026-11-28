@@ -98,6 +98,8 @@ if {$mode in {menu groups devices}} {
     spawn -noecho /usr/bin/ssh -T -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o "ProxyCommand=$proxy" -- $target $cmd
     match_max 131072
 }
+# Both GPU drivers may be present. Each probe has its own bounded runtime.
+set timeout 26
 expect {
     -re {(?s)(.*?)(?:\r?\n)NR_SAMPLED\r?\n} {
         set result $expect_out(1,string)

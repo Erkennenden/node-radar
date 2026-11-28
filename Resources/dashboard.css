@@ -269,6 +269,17 @@ header p {
   background: #91a69a;
   margin-left: 12px;
 }
+.dot.unknown {
+  background: #dfd2bd;
+  margin-left: 12px;
+}
+.vendor-label {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font: 500 11px var(--mono);
+  letter-spacing: 0;
+}
 .wrap {
   border: 1px solid var(--line);
   border-radius: 11px;

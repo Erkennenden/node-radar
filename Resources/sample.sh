@@ -36,6 +36,15 @@ ps -eo pid=,rss=,pcpu=,stat=,comm= --sort=-rss 2>/dev/null |
     head -n 5 | awk '{$1=$1; print "NR_PROC", $0}'
 
 if command -v mthreads-gmi >/dev/null 2>&1; then
-    timeout 8s mthreads-gmi 2>/dev/null | sed '/^Processes:/,$d'
+    printf '%s\n' 'NR_PROBE MUSA'
+    timeout -k 1s 8s mthreads-gmi 2>/dev/null | sed '/^Processes:/,$d'
+fi
+if command -v nvidia-smi >/dev/null 2>&1; then
+    printf '%s\n' 'NR_PROBE NVIDIA'
+    if gpu_rows=$(timeout -k 1s 8s nvidia-smi \
+        --query-gpu=index,utilization.gpu,memory.used,memory.total,name \
+        --format=csv,noheader,nounits 2>/dev/null); then
+        printf '%s\n' "$gpu_rows" | sed 's/^/NR_NVIDIA /'
+    fi
 fi
 printf '\n%s%s\n' NR_ SAMPLED

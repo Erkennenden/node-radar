@@ -1,6 +1,30 @@
 #import "../Sources/Session.h"
+static void checkGPUVendors(void) {
+  NSString *musa = @"NR_PROBE MUSA\n0   MTT GPU |0000:31:00.0 |0%   0MiB(81920MiB)\n";
+  NSString *nvidia = @"NR_PROBE NVIDIA\nNR_NVIDIA 0, 0, 0, 81920, NVIDIA A100-SXM4-80GB\n"
+                      @"NR_NVIDIA 1, 76, 5400, 81920, NVIDIA A100-SXM4-80GB\n"
+                      @"NR_NVIDIA 2, [N/A], 0, [Not Supported], NVIDIA A100\n"
+                      @"NR_NVIDIA 3, 0, N/A, 81920, NVIDIA A100\n"
+                      @"NR_NVIDIA driver error\n";
+  NSDictionary *node = NRParseSample(@"multi", [@"NR_CPU 1\n" stringByAppendingString:
+                                                [musa stringByAppendingString:nvidia]]);
+  NSArray *cards = node[@"cards"];
+  NSCAssert(cards.count == 5, @"Both vendors are collected on the same node");
+  NSCAssert([cards[0][@"vendor"] isEqual:@"MUSA"] && [cards[1][@"vendor"] isEqual:@"NVIDIA"] &&
+            [cards[0][@"id"] isEqual:@0] && [cards[1][@"id"] isEqual:@0], @"Vendor-local card indices");
+  NSCAssert([cards[1][@"model"] isEqual:@"NVIDIA A100-SXM4-80GB"] &&
+            [cards[1][@"util"] isEqual:@0] && [cards[1][@"used"] isEqual:@0] &&
+            [cards[1][@"total"] isEqual:@81920], @"NVIDIA model, utilization and memory");
+  NSCAssert([cards[2][@"used"] isEqual:@5400] && [cards[2][@"util"] isEqual:@76] &&
+            cards[3][@"util"] == NSNull.null && cards[3][@"total"] == NSNull.null &&
+            cards[4][@"used"] == NSNull.null, @"Unknown NVIDIA fields remain unknown");
+  node = NRParseSample(@"partial", [musa stringByAppendingString:@"NR_PROBE NVIDIA\n"]);
+  NSCAssert([node[@"cards"] count] == 1 && [node[@"gpuErrors"] containsObject:@"NVIDIA"],
+            @"A failed vendor probe preserves readings from the other driver");
+}
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
+    checkGPUVendors();
     NSMutableDictionary *p = [@{
       @"mode" : @"jump",
       @"host" : @"user@gateway.example.org",

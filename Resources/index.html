@@ -38,8 +38,7 @@
           <span class="mark welcome-mark" aria-hidden="true"><i></i></span>
           <h2>这次任务，哪台机器有空闲卡？</h2>
           <p>
-            连接你的堡垒机，在同一张表里查看 Linux 节点的 CPU、摩尔线程 MUSA
-            卡利用率和显存。
+            连接堡垒机，一起查看 Linux 节点的 CPU、NVIDIA 和摩尔线程 MUSA 显卡的利用率与显存。
           </p>
           <div class="welcome-actions">
             <button class="refresh" id="connectFirst">连接我的节点</button
@@ -50,7 +49,7 @@
           <section class="hero">
             <div class="heroleft">
               <div class="kpi">
-                <label>空闲 MUSA 卡</label><strong id="idle">—</strong>
+                <label>空闲 GPU 卡</label><strong id="idle">—</strong>
               </div>
               <div class="kpi">
                 <label>有空闲卡的节点</label><strong id="available">—</strong>
@@ -61,13 +60,13 @@
               <button
                 id="bestNode"
                 type="button"
-                title="查看此节点的 MUSA 卡、系统和进程"
+                title="查看此节点的 GPU、系统和进程"
               ></button>
               <p id="bestInfo"></p>
             </div>
           </section>
           <fieldset class="capacity" id="capacity">
-            <legend>单台需要几张空闲卡？</legend>
+            <legend>单台需要几张同厂商的空闲卡？</legend>
             <div class="choices">
               <button type="button" data-count="all" aria-pressed="true">
                 不限</button
@@ -90,6 +89,11 @@
               ><span class="badge" id="n">0</span>
             </h2>
             <div class="tools">
+              <select id="vendor" class="controls" aria-label="GPU 厂商">
+                <option value="all">全部 GPU 厂商</option>
+                <option value="NVIDIA">NVIDIA</option>
+                <option value="MUSA">摩尔线程 MUSA</option>
+              </select>
               <input
                 id="search"
                 class="controls search"
@@ -106,6 +110,7 @@
           <p class="legend" id="legend">
             <b class="dot"></b>空闲卡 · 利用率 0% 且已用显存 0 MiB
             <b class="dot busy"></b>有占用
+            <b class="dot unknown"></b>读数不全
           </p>
           <div class="wrap">
             <table>
@@ -132,7 +137,7 @@
         ><span id="copyStatus" role="status"></span>
       </div>
       <div class="detail-switch choices" role="group" aria-label="节点详情">
-        <button type="button" id="seeCards" aria-controls="cardPanel" aria-pressed="true">MUSA 卡</button>
+        <button type="button" id="seeCards" aria-controls="cardPanel" aria-pressed="true">GPU 卡</button>
         <button type="button" id="seeSystem" aria-controls="systemPanel" aria-pressed="false">系统与进程</button>
       </div>
       <div class="wrap" id="cardPanel">

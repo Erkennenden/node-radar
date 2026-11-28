@@ -106,6 +106,32 @@ static NSDictionary<NSString *, NSRegularExpression *> *systemPatterns(void) {
   });
   return patterns;
 }
+static id gpuReading(NSString *field, BOOL percentage) {
+  NSString *number = [field stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+  if (!matches(number, percentage ? @"\\A[0-9]{1,3}(?:\\.[0-9]{1,3})?\\z" : @"\\A[0-9]{1,12}\\z"))
+    return NSNull.null;
+  if (percentage && number.doubleValue > 100) return NSNull.null;
+  return @(number.doubleValue);
+}
+
+static NSDictionary *nvidiaCard(NSString *line) {
+  // The name is the last CSV column so a comma in a model name is preserved.
+  NSArray<NSString *> *fields = [line componentsSeparatedByString:@","];
+  if (fields.count < 5) return nil;
+  NSString *index = [fields[0] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+  if (!matches(index, @"\\A[0-9]{1,6}\\z")) return nil;
+  NSString *name = [[fields subarrayWithRange:NSMakeRange(4, fields.count - 4)]
+                      componentsJoinedByString:@","];
+  name = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+  if (name.length >= 2 && [name hasPrefix:@"\""] && [name hasSuffix:@"\""])
+    name = [[name substringWithRange:NSMakeRange(1, name.length - 2)]
+            stringByReplacingOccurrencesOfString:@"\"\"" withString:@"\""];
+  return @{@"id": @(index.integerValue), @"vendor": @"NVIDIA",
+           @"model": name.length ? name : @"NVIDIA GPU",
+           @"util": gpuReading(fields[1], YES), @"used": gpuReading(fields[2], NO),
+           @"total": gpuReading(fields[3], NO)};
+}
+
 NSDictionary *NRParseSample(NSString *name, NSString *output) {
   NSString *clean = [output
       stringByReplacingOccurrencesOfString:
@@ -115,6 +141,7 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
                                      range:NSMakeRange(0, output.length)];
   NSNumber *cpu = nil;
   NSMutableArray *cards = [NSMutableArray array];
+  NSMutableOrderedSet *probed = [NSMutableOrderedSet orderedSet];
   NSMutableArray *cores = [NSMutableArray array], *processes = [NSMutableArray array];
   NSMutableDictionary *system = [NSMutableDictionary dictionary];
   NSRegularExpression *gpu = [NSRegularExpression
@@ -129,6 +156,15 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   for (NSString *line in
        [clean componentsSeparatedByCharactersInSet:NSCharacterSet
                                                        .newlineCharacterSet]) {
+    if ([line isEqual:@"NR_PROBE MUSA"] || [line isEqual:@"NR_PROBE NVIDIA"]) {
+      [probed addObject:[line substringFromIndex:9]];
+      continue;
+    }
+    if ([line hasPrefix:@"NR_NVIDIA "]) {
+      NSDictionary *card = nvidiaCard([line substringFromIndex:10]);
+      if (card) [cards addObject:card];
+      continue;
+    }
     if ([line hasPrefix:@"NR_"]) {
       NSRange split = [line rangeOfString:@" "];
       if (split.location == NSNotFound) continue;
@@ -175,6 +211,7 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
                         options:0
                           range:NSMakeRange(0, vram.length)];
     [cards addObject:@{
+      @"vendor" : @"MUSA",
       @"id" : @([part(line, g, 1) integerValue]),
       @"model" : [part(line, g, 2)
           stringByTrimmingCharactersInSet:NSCharacterSet
@@ -193,8 +230,10 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
     @"system" : system,
     @"time" : timestamp()
   } mutableCopy];
+  for (NSDictionary *card in cards) [probed removeObject:card[@"vendor"]];
+  if (probed.count) row[@"gpuErrors"] = probed.array;
   if (!cards.count || !cpu)
-    row[@"error"] = !cards.count ? @"未读到 MUSA 卡数据" : @"未读到 CPU 数据";
+    row[@"error"] = !cards.count ? @"未读到 GPU 数据，请检查节点上的 nvidia-smi 或 mthreads-gmi。" : @"未读到 CPU 数据";
   return row;
 }
 
