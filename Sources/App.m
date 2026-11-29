@@ -185,7 +185,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                       BOOL usable = [payload[@"nodes"] count] == 0;
                       for (NSDictionary *node in payload[@"nodes"])
                         if (node[@"cpu"] != NSNull.null ||
-                            [node[@"cards"] count] || [node[@"system"] count]) {
+                            [node[@"cards"] count] || [node[@"system"] count] || [node[@"gpuDiagnostics"] count]) {
                           usable = YES;
                           break;
                         }

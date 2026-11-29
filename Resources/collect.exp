@@ -4,10 +4,22 @@ set timeout 16
 lassign $argv mode bastion socket group account target sensorFile targetAddress
 proc fail {message} {puts stderr $message; exit 1}
 proc literal {s} {regsub -all {[][(){}.*+?^$|\\]} $s {\\&}}
-proc menu {pattern} {
+proc menu {pattern stage {firstGroup 0}} {
+    set loginShell {(?!)}
+    if {$firstGroup} {
+        set loginShell {(?:^|[\r\n])(?:\([^()\r\n]+\)[ \t]*)?(?:[[:alnum:]_.-]+@[[:alnum:]_.-]+:[^\r\n]*|\[[[:alnum:]_.-]+@[[:alnum:]_.-]+[ \t]+[^\r\n]+?\])[#$][ \t]*$}
+    }
     expect {
         -re $pattern {return $expect_out(0,string)}
-        timeout {fail "堡垒机菜单响应超时。请检查 VPN 和网络；如果连接正常，请核对菜单类型、项目组和账号。"}
+        -re $loginShell {fail "SSH 登录后已进入命令行。若平时还要 ssh 到计算节点，请在「连接设置」选择「通过 SSH 命令或别名跳转」并填写目标节点。若当前就是 GPU 服务器，此版本仅支持经堡垒机观测节点。"}
+        timeout {
+            switch $stage {
+                Group {fail "等待项目组菜单（Group list）超时。请检查 VPN 和网络，并确认堡垒机使用 Group list → Device list → Account list 三级菜单。"}
+                Device {fail "已选择项目组，等待设备菜单（Device list）超时。请核对项目组、设备菜单格式和网络。"}
+                Account {fail "已选择设备，等待账号菜单（Account list）超时。请检查节点访问权限、账号菜单格式和网络。"}
+                Shell {fail "已选择登录账号，等待节点命令行超时。请检查该账号能否进入节点，以及是否还有登录确认或自定义提示符。"}
+            }
+        }
         eof {fail "SSH 会话已结束。请检查 VPN 和网络，再核对节点权限和连接方式。"}
     }
 }
@@ -19,7 +31,7 @@ set cmd [string trim $cmd]
 proc readPage {kind number} {
     set pagePattern [expr {$number == 1 ? {(?:0|1)} : $number}]
     set expr [format {(?s)%s list.*?[^0-9]%s / ([0-9]+)(?=[^0-9])} $kind $pagePattern]
-    set raw [menu $expr]
+    set raw [menu $expr $kind [expr {$kind eq "Group" && $number == 1}]]
     regexp {([0-9]+) / ([0-9]+)$} $raw _ current last
     regsub -all {\x1b\[[0-9;]*[HdfABCD]|\r|\x08} $raw "\n" raw
     regsub -all {\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][0B]} $raw {} raw
@@ -83,7 +95,8 @@ if {$mode in {menu groups devices}} {
         } else {
             browse Device select $target $targetAddress
             if {$account eq ""} {set account [browse Account single ""]} else {browse Account select $account}
-            menu [format {%s@[^\r\n ]+:[^\r\n]*?[#$] } [literal $account]]
+            set user [literal $account]
+            menu [format {(?:%s@[^\r\n ]+:[^\r\n]*?|\[%s@[^\r\n\t ]+[ \t]+[^\r\n]+?\])[#$] } $user $user] Shell
             # Preserve the shell script's line boundaries through the interactive PTY.
             send -- "/bin/sh <<'NR_SAMPLE_INPUT'\r"
             send -- [string map [list "\n" "\r"] $cmd]

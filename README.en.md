@@ -12,7 +12,7 @@
 
 1. Download **NodeRadar-macOS-universal.zip** from this repository’s Releases, unzip it, move NodeRadar to Applications and double-click it. It supports Intel and Apple silicon on macOS 13 or later.
 
-   **If macOS says Apple cannot verify NodeRadar on first launch**, v0.7.0 is ad hoc signed and has not been notarized. If you trust the copy you downloaded from this repository, click **Done**, go to **System Settings → Privacy & Security**, find NodeRadar, choose **Open Anyway** and confirm. You can then open this copy by double-clicking it. [Apple’s instructions](https://support.apple.com/en-us/102445)
+   **If macOS says Apple cannot verify NodeRadar on first launch**, this release is ad hoc signed and has not been notarized. If you trust the copy you downloaded from this repository, click **Done**, go to **System Settings → Privacy & Security**, find NodeRadar, choose **Open Anyway** and confirm. You can then open this copy by double-clicking it. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
 2. Open the app and choose **先看演示** (offline demo). The interface is in Chinese. The demo uses simulated data and requires no SSH credentials.
 3. Choose **NVIDIA** from the vendor menu, then **至少 4 张** (at least four cards). Open a matching node to see utilization and memory per card. **复制空闲卡号** copies the idle IDs for that vendor on that node.
@@ -25,7 +25,11 @@
 
 Choose **连接我的节点** (connect my nodes) and enter the SSH bastion address or alias. For a supported group/device/account menu, NodeRadar can enumerate assets visible to your account. For an ordinary SSH jump host, select a UTF-8 inventory with one SSH alias or `user@host` per line. Jump hosts must allow forwarding, and workers must already support trusted key-based SSH access. Choose **刷新采样** to refresh.
 
+If signing in to the bastion opens a shell and you usually run a second `ssh` command to reach a GPU worker, choose **通过 SSH 命令或别名跳转** (SSH jump host). Under **只看指定节点** (specific workers), enter the destination of that second SSH command. Menu mode expects the group, device and account lists. This release requires a bastion for monitoring GPU workers.
+
 NodeRadar reads the available `nvidia-smi`, `mthreads-gmi` and `npu-smi info` outputs. A card qualifies as idle when both compute utilization and used device memory are zero. Missing readings are excluded. An Ascend board also requires all reported chips to be healthy. The card count applies to one vendor on one worker. Check your scheduler for reservations before starting a job.
+
+If a worker returns only some NVIDIA cards, its details show the available cards and the reason for the incomplete sample. The “整机全空” filter excludes that worker. If the app reports that it cannot find `nvidia-smi`, try `nvidia-smi -L` on the **worker** using the same SSH account. NodeRadar checks the SSH session’s PATH, `/usr/local/nvidia/bin` and `/usr/lib/wsl/lib`.
 
 The Moore Threads path has been checked against real cluster samples. NVIDIA and Ascend have been checked with driver-output fixtures. If you try either on hardware, a report with the model, driver version and observed behavior would help improve compatibility. Please remove internal addresses, account names and process details from any example you share.
 

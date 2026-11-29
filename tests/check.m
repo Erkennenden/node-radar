@@ -21,6 +21,24 @@ static void checkGPUVendors(void) {
   node = NRParseSample(@"partial", [musa stringByAppendingString:@"NR_PROBE NVIDIA\n"]);
   NSCAssert([node[@"cards"] count] == 1 && [node[@"gpuErrors"] containsObject:@"NVIDIA"],
             @"A failed vendor probe preserves readings from the other driver");
+  NSDictionary *reasons = @{@"4": @"权限", @"9": @"驱动", @"12": @"NVML", @"15": @"失去连接",
+                            @"124": @"超时", @"137": @"终止", @"255": @"255",
+                            @"empty": @"显卡", @"format": @"格式", @"missing": @"找不到 nvidia-smi"};
+  for (NSString *reason in reasons) {
+    NSString *sample = [@"NR_CPU 12\nNR_PROBE NVIDIA\nNR_NV_ERROR " stringByAppendingString:reason];
+    node = NRParseSample(@"worker", sample);
+    NSCAssert([node[@"gpuDiagnostics"][@"NVIDIA"] containsString:reasons[reason]] &&
+              [node[@"error"] isEqual:node[@"gpuDiagnostics"][@"NVIDIA"]] &&
+              [node[@"cpu"] isEqual:@12] && [node[@"cards"] count] == 0, @"NVIDIA failure %@", reason);
+  }
+  node = NRParseSample(@"partial", [musa stringByAppendingString:
+                       @"NR_CPU 0\nNR_PROBE NVIDIA\nNR_NVIDIA 2, 0, 0, 4096, NVIDIA GPU\nNR_NV_ERROR 15\n"]);
+  NSCAssert([node[@"cards"] count] == 2 && [node[@"cards"][1][@"id"] isEqual:@2] &&
+            [node[@"gpuErrors"] isEqual:@[@"NVIDIA"]] && !node[@"error"],
+            @"Partial NVIDIA results keep valid readings without declaring the worker fully idle");
+  node = NRParseSample(@"truncated", @"NR_CPU 0\nNR_NV_DETAIL 0, 0, 0, 4, 42, 36, 450, 0000:03:00.0, 560, GPU\nNR_NV_DETAIL 1, 0");
+  NSCAssert([node[@"cards"] count] == 1 && [node[@"gpuDiagnostics"][@"NVIDIA"] containsString:@"格式"],
+            @"A truncated device record must not let the worker qualify as fully idle");
 }
 static void checkHardware(void) {
   NSString *sample = @"NR_PROBE Ascend\n"

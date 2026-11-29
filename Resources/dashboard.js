@@ -140,7 +140,7 @@ function vendorGroups(node) {
   const allFree = !node.gpuErrors?.length && node.cards.length > 0 && node.cards.every(free);
   return Array.from(groups, ([vendor, cards]) => ({
     ...node, vendor, cards, allFree,
-    error: vendor && !cards.length ? vendor + " 采样未返回卡数据" : node.error,
+    error: node.gpuDiagnostics?.[vendor] || (vendor && !cards.length ? vendor + " 采样未返回卡数据" : node.error),
   }));
 }
 function missingNode(name) {
@@ -412,7 +412,9 @@ function render() {
   for (const n of nodes) {
     let name = escapeHTML(n.name);
     const vendor = escapeHTML(n.vendor);
-    const label = name + (vendor ? '<small class="vendor-label">' + escapeHTML(vendorLabel(n.vendor)) + '</small>' : '');
+    const partial = n.cards.length && n.gpuDiagnostics?.[n.vendor]
+      ? ' · 部分读数缺失' : '';
+    const label = name + (vendor ? '<small class="vendor-label">' + escapeHTML(vendorLabel(n.vendor)) + partial + '</small>' : '');
     let row = (items) =>
       '<tr tabindex="0" data-name="' + name + '" data-vendor="' + vendor + '">' + items + "</tr>";
     if (detail) {

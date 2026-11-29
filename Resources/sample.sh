@@ -39,20 +39,39 @@ if command -v mthreads-gmi >/dev/null 2>&1; then
     printf '%s\n' 'NR_PROBE MUSA'
     timeout -k 1s 8s mthreads-gmi 2>/dev/null | sed '/^Processes:/,$d'
 fi
-if command -v nvidia-smi >/dev/null 2>&1; then
+if nv_smi=$(PATH="$PATH:/usr/local/nvidia/bin:/usr/lib/wsl/lib" command -v nvidia-smi); then
     printf '%s\n' 'NR_PROBE NVIDIA'
+    query_nvidia() {
+        nv_status=0
+        nv_output=$(timeout -k 1s 8s "$nv_smi" --query-gpu="$1" --format=csv,noheader,nounits 2>&1) || nv_status=$?
+        # A failed batch can still contain usable devices. Only forward card rows
+        # and structured diagnostics from the remote command.
+        printf '%s\n' "$nv_output" | awk -v prefix="$2" -v status="$nv_status" '
+            /^[[:space:]]*[0-9]+[[:space:]]*,/ { print prefix, $0; cards++; next }
+            /^[[:space:]]*$/ || /^No devices were found[.]?[[:space:]]*$/ { next }
+            { unexpected = 1 }
+            END {
+                if (status) print "NR_NV_ERROR", status
+                else if (unexpected) print "NR_NV_ERROR format"
+                else if (!cards) print "NR_NV_ERROR empty"
+            }'
+    }
     fields=index,utilization.gpu,memory.used,memory.total
     detail=temperature.gpu,power.draw,clocks.current.sm,pci.bus_id,driver_version
-    if gpu_rows=$(timeout -k 1s 8s nvidia-smi --query-gpu="$fields,$detail,name" --format=csv,noheader,nounits 2>/dev/null); then
-        printf '%s\n' "$gpu_rows" | sed 's/^/NR_NV_DETAIL /'
-    else
-        status=$?
-        # Older drivers may reject a field in the extended query.
-        if [ "$status" != 124 ] && [ "$status" != 137 ] &&
-            gpu_rows=$(timeout -k 1s 8s nvidia-smi --query-gpu="$fields,name" --format=csv,noheader,nounits 2>/dev/null); then
-            printf '%s\n' "$gpu_rows" | sed 's/^/NR_NVIDIA /'
+    nv_records=$(query_nvidia "$fields,$detail,name" NR_NV_DETAIL)
+    case "$nv_records" in
+        # No valid rows and the driver may have rejected an extended query field.
+        'NR_NV_ERROR 1'|'NR_NV_ERROR 2'|'NR_NV_ERROR 3'|'NR_NV_ERROR 6'|'NR_NV_ERROR 13'|'NR_NV_ERROR 255')
+            query_nvidia "$fields,name" NR_NVIDIA ;;
+        *) printf '%s\n' "$nv_records" ;;
+    esac
+else
+    for nv_device in /dev/nvidia[0-9]* /proc/driver/nvidia/gpus/*/information; do
+        if [ -e "$nv_device" ]; then
+            printf '%s\n' 'NR_PROBE NVIDIA' 'NR_NV_ERROR missing'
+            break
         fi
-    fi
+    done
 fi
 if command -v npu-smi >/dev/null 2>&1; then
     printf '%s\n' 'NR_PROBE Ascend'

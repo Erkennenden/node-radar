@@ -146,6 +146,24 @@ static NSDictionary *nvidiaCard(NSString *line, BOOL detailed) {
   return card;
 }
 
+static NSString *nvidiaDiagnostic(NSString *reason) {
+  NSDictionary *messages = @{
+    @"4": @"当前账号没有读取 NVIDIA 显卡的权限",
+    @"9": @"节点未加载 NVIDIA 驱动",
+    @"12": @"节点无法加载 NVIDIA 管理库 NVML",
+    @"15": @"驱动已与显卡失去连接，或显卡无法访问",
+    @"124": @"nvidia-smi 查询超时",
+    @"137": @"nvidia-smi 查询被强制终止",
+    @"missing": @"检测到 NVIDIA 设备，但当前 SSH 会话找不到 nvidia-smi",
+    @"empty": @"nvidia-smi 未返回当前会话可见的显卡",
+    @"format": @"部分 nvidia-smi 输出的格式无法识别"
+  };
+  if (messages[reason]) return messages[reason];
+  if (matches(reason, @"\\A[0-9]{1,3}\\z"))
+    return [NSString stringWithFormat:@"nvidia-smi 查询失败（退出码 %@）", reason];
+  return @"nvidia-smi 查询失败";
+}
+
 NSDictionary *NRParseSample(NSString *name, NSString *output) {
   NSString *clean = [output
       stringByReplacingOccurrencesOfString:
@@ -156,6 +174,7 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   NSNumber *cpu = nil;
   NSMutableArray *cards = [NSMutableArray array];
   NSMutableOrderedSet *probed = [NSMutableOrderedSet orderedSet];
+  NSString *nvError = nil;
   NSMutableArray *cores = [NSMutableArray array], *processes = [NSMutableArray array];
   NSMutableDictionary *system = [NSMutableDictionary dictionary];
   NSMutableArray *ascendLines = [NSMutableArray array];
@@ -181,10 +200,15 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
       [ascendLines addObject:[line substringFromIndex:7]];
       continue;
     }
+    if ([line hasPrefix:@"NR_NV_ERROR "]) {
+      nvError = nvidiaDiagnostic([line substringFromIndex:12]);
+      continue;
+    }
     BOOL detailed = [line hasPrefix:@"NR_NV_DETAIL "];
     if (detailed || [line hasPrefix:@"NR_NVIDIA "]) {
       NSDictionary *card = nvidiaCard([line substringFromIndex:detailed ? 13 : 10], detailed);
       if (card) [cards addObject:card];
+      else if (!nvError) nvError = nvidiaDiagnostic(@"format");
       continue;
     }
     if ([line hasPrefix:@"NR_"]) {
@@ -269,9 +293,13 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
     @"time" : timestamp()
   } mutableCopy];
   for (NSDictionary *card in cards) [probed removeObject:card[@"vendor"]];
+  if (nvError) {
+    [probed addObject:@"NVIDIA"];
+    row[@"gpuDiagnostics"] = @{@"NVIDIA": nvError};
+  }
   if (probed.count) row[@"gpuErrors"] = probed.array;
   if (!cards.count || !cpu)
-    row[@"error"] = !cards.count ? @"未读到加速卡数据，请检查节点上的 nvidia-smi、mthreads-gmi 或 npu-smi。" : @"未读到 CPU 数据";
+    row[@"error"] = !cards.count ? (nvError ?: @"未读到加速卡数据，请检查节点上的 nvidia-smi、mthreads-gmi 或 npu-smi。") : @"未读到 CPU 数据";
   return row;
 }
 
@@ -557,7 +585,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
       for (NSDictionary *route in targets) {
         if (![(route[@"display"] ?: route[@"name"]) isEqual:name]) continue;
         NSDictionary *node = [self collect:route];
-        if ([node[@"cpu"] isKindOfClass:NSNumber.class] || [node[@"cards"] count] || [node[@"system"] count])
+        if ([node[@"cpu"] isKindOfClass:NSNumber.class] || [node[@"cards"] count] || [node[@"system"] count] || [node[@"gpuDiagnostics"] count])
           [self send:@"single" payload:node];
         else {
           self.menuRoutes = nil;
