@@ -23,11 +23,18 @@
 
 ## Connect your workers
 
-Choose **连接我的节点** (connect my nodes) and pick the mode that matches how you normally reach your worker.
+### Direct SSH to one server
+
+1. Open **连接我的节点** (connect my nodes) or **连接设置** (connection settings) and choose **直连一台服务器** (direct SSH).
+2. Paste the SSH command you normally use into **SSH 命令或服务器地址** (SSH command or server address), for example `ssh -p 2222 alice@my-worker`. Use your own port, username and host. This works without editing `~/.ssh/config`. You can also enter `user@host` or an SSH alias.
+3. Click **保存并连接** (save and connect). If you normally sign in with a password, enter your server password in the **SSH 身份验证** (SSH authentication) prompt. On the first connection, you may be asked to verify the host key.
+
+Once connected, you can see CPU usage and every visible accelerator on that server, whether it has one card or several.
+
+### Connect through a bastion
 
 | How you reach the worker | What to choose |
 |---|---|
-| One SSH login takes you to the Linux server you want to monitor | Choose **直连一台服务器** (direct SSH). Paste your command, for example `ssh -p 2222 alice@my-worker`, or enter `alice@my-worker` or an SSH alias. Select **保存并连接** (save and connect). You may first be asked to verify the host key. If the server requests a password, the app opens a password prompt. Once connected, you can see CPU usage and every visible accelerator on that server. This works for both single-card and multi-card machines. |
 | You see the English `Group list → Device list → Account list` menus | Select **登录后从设备菜单选机器** (device menu). The default **全观测 · 全部节点** (all nodes) reads the devices your account can access. If a device offers several SSH accounts, specify one in the connection settings. |
 | You get a shell and normally enter another SSH command to reach a worker | Select **通过 SSH 命令或别名跳转** (SSH jump host). If the second command is `ssh alice@gpu-01`, enter `alice@gpu-01` under **只看指定节点** (specific workers). For all nodes, select a UTF-8 inventory with one SSH alias or `user@host` per line. |
 
