@@ -784,3 +784,12 @@ dialog h2 {
 }
 .hardware-metrics dt { color: var(--muted); font-size: 12px; }
 .hardware-metrics dd { margin: 3px 0 0; font: 13px var(--mono); overflow-wrap: anywhere; }
+.node-cell { display: flex; align-items: center; gap: 6px; }
+.mark-button {
+  width: 26px; height: 26px; padding: 0; flex: none;
+  display: inline-grid; place-items: center; border-radius: 5px; color: var(--muted);
+}
+.mark-button:hover { background: #e1e9da; }
+.mark-button[aria-pressed="true"] { color: #47702a; }
+.mark-button[aria-pressed="true"] svg { fill: currentColor; }
+.nav-count { margin-left: auto; font: 12px var(--mono); }

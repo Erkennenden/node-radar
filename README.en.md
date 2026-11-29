@@ -14,6 +14,8 @@
 2. Open the app and choose **先看演示** (offline demo). The interface is in Chinese. The demo uses simulated data and requires no SSH credentials.
 3. Choose **NVIDIA** from the vendor menu, then **至少 4 张** (at least four cards). Open a matching node to see utilization and memory per card. **复制空闲卡号** copies the idle IDs for that vendor on that node.
 
+4. Click **☆** next to a worker to star it and pin it above unstarred workers. The selected sort order applies within each group. Open **已标记** (starred) to track your workers even when they are busy or missing from a sample. Refresh to update their readings. Click the filled star to unpin. Stars are saved on this Mac for each connection.
+
 ## Connect your workers
 
 Choose **连接我的节点** (connect my nodes) and enter the SSH bastion address or alias. For a supported group/device/account menu, NodeRadar can enumerate assets visible to your account. For an ordinary SSH jump host, select a UTF-8 inventory with one SSH alias or `user@host` per line. Jump hosts must allow forwarding, and workers must already support trusted key-based SSH access. Choose **刷新采样** to refresh.

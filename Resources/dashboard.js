@@ -1,6 +1,7 @@
 const $ = (x) => document.getElementById(x);
-let snapshot = { nodes: [] },
-  detail = false;
+let snapshot = { nodes: [] };
+let activeView = "overview";
+let markedNames = new Set();
 let cardFilter = "all",
   selectedNode = null,
   demo = false,
@@ -24,16 +25,40 @@ const icons = {
   detailNav:
     '<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M6 7h1m-1 10h1"/>',
   refresh: '<path d="M20 7a8 8 0 1 0 0 9M20 2v5h-5"/>',
+  markedNav: '<path d="m12 2.8 2.8 5.7 6.3.9-4.55 4.45 1.07 6.25L12 17.15l-5.62 2.95 1.07-6.25L2.9 9.4l6.3-.9Z"/>',
 };
 const icon = (k) =>
   '<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">' +
   icons[k] +
   "</svg>";
-for (const [id, label] of [
-  ["overview", "节点总览"],
-  ["detailNav", "逐卡明细"],
-])
+const viewTitles = { overview: "节点总览", markedNav: "已标记", detailNav: "逐卡明细" };
+for (const [id, label] of Object.entries(viewTitles)) {
   $(id).innerHTML = icon(id) + "<span>" + label + "</span>";
+  $(id).title = label;
+  $(id).setAttribute("aria-label", label);
+  $(id).onclick = () => view(id);
+}
+$("markedNav").insertAdjacentHTML("beforeend", '<span class="nav-count" id="markedCount"></span>');
+function toggleMark(name) {
+  const marked = !markedNames.has(name);
+  if (marked) markedNames.add(name);
+  else markedNames.delete(name);
+  bridge({ action: "setMark", name, marked });
+  render();
+  if ($("drawer").open) updateDetailMark();
+}
+function markButton(name) {
+  const marked = markedNames.has(name);
+  const hint = escapeHTML((marked ? "取消标记 " : "标记并置顶 ") + name);
+  return '<button type="button" class="mark-button" data-mark="' + escapeHTML(name) +
+    '" title="' + hint + '" aria-label="' + hint + '" aria-pressed="' + marked + '">' + icon("markedNav") + '</button>';
+}
+function updateDetailMark() {
+  const marked = markedNames.has(selectedNode.name);
+  $("drawerMark").textContent = marked ? "★ 已标记" : "☆ 标记并置顶";
+  $("drawerMark").setAttribute("aria-pressed", String(marked));
+}
+$("drawerMark").onclick = () => toggleMark(selectedNode.name);
 const known = (c) => c.util != null && c.used != null,
   free = (c) => (c.vendor !== "Ascend" || c.healthy === true) && known(c) && c.util === 0 && c.used === 0,
   idle = (n) => n.cards.filter(free).length,
@@ -74,12 +99,23 @@ function vendorGroups(node) {
     error: vendor && !cards.length ? vendor + " 采样未返回卡数据" : node.error,
   }));
 }
+function missingNode(name) {
+  const error = streaming ? "等待本轮采样" : completedSnapshot ? "本轮未返回此节点" : "暂无采样";
+  return {name, cards: [], cpu: null, time: null, error};
+}
 function list() {
-  const vendor = $("vendor").value;
-  let nodes = snapshot.nodes.flatMap(vendorGroups).filter(n => vendor === "all" || n.vendor === vendor),
+  const watching = activeView === "markedNav";
+  const vendor = watching ? "all" : $("vendor").value;
+  let hosts = snapshot.nodes;
+  if (watching) {
+    const byName = new Map(hosts.map(n => [n.name, n]));
+    hosts = Array.from(markedNames, name => byName.get(name) ?? missingNode(name));
+  }
+  let nodes = hosts.flatMap(vendorGroups).filter(n => vendor === "all" || n.vendor === vendor),
     mode = $("sort").value;
   nodes.sort(
     (a, b) =>
+      Number(markedNames.has(b.name)) - Number(markedNames.has(a.name)) ||
       (mode === "gpu" ? idle(b) - idle(a) : 0) ||
       (mode !== "name" ? (a.cpu ?? Infinity) - (b.cpu ?? Infinity) : 0) ||
       a.name.localeCompare(b.name),
@@ -208,6 +244,7 @@ function showRow(node) {
   const sameGroup = !opening && selectedNode?.name === node.name && selectedNode.vendor === node.vendor;
   const select = $("hardwareCard"), previous = sameGroup ? select.value : null;
   selectedNode = node;
+  updateDetailMark();
   select.replaceChildren(...node.cards.map(c => new Option(
     (node.vendor === "Ascend" ? "NPU " : "卡 ") + c.id + " · " + c.model, String(c.id))));
   if (previous != null && node.cards.some(c => String(c.id) === previous)) select.value = previous;
@@ -219,9 +256,7 @@ function showRow(node) {
   $("dnote").textContent =
     (node.vendor ? vendorLabel(node.vendor) + "　·　" : "") + "CPU " +
     percent(node.cpu) +
-    "　·　" +
-    time(node.time) +
-    " 采样" +
+    (node.time ? "　·　" + time(node.time) + " 采样" : "") +
     (node.error ? "　·　" + node.error : "");
   $("drows").innerHTML =
     node.cards
@@ -258,9 +293,11 @@ function chip(c) {
   );
 }
 function render() {
+  const watching = activeView === "markedNav", detail = activeView === "detailNav";
+  $("markedCount").textContent = markedNames.size;
   let all = list(),
     cards = all.flatMap((n) => n.cards),
-    query = $("search").value.trim().toLowerCase(),
+    query = watching ? "" : $("search").value.trim().toLowerCase(),
     f = cardFilter;
   $("idle").innerHTML = cards.length
     ? cards.filter(free).length + "<small> / " + cards.length + " 张</small>"
@@ -271,7 +308,7 @@ function render() {
       new Set(all.map(n => n.name)).size +
       " 台</small>"
     : "—";
-  let nodes = all.filter(matchesCapacity);
+  let nodes = watching ? all : all.filter(matchesCapacity);
   let matching = (n, c) =>
     !query ||
     n.name.toLowerCase().includes(query) ||
@@ -355,9 +392,9 @@ function render() {
     } else if (matching(n, null) || n.cards.some((c) => matching(n, c))) {
       lines.push(
         row(
-          '<td class="name">' +
+          '<td class="name"><div class="node-cell">' + markButton(n.name) + '<span>' +
             label +
-            '</td><td class="count">' +
+            '</span></div></td><td class="count">' +
             (n.cards.length ? idle(n) + " / " + n.cards.length : "—") +
             '</td><td><span class="cards">' +
             (n.cards.map(chip).join("") || escapeHTML(n.error || "未读到")) +
@@ -372,23 +409,24 @@ function render() {
       );
     }
   }
-  $("n").textContent = lines.length;
+  $("n").textContent = watching ? markedNames.size : lines.length;
   $("rows").innerHTML =
     lines.join("") ||
-    '<tr><td colspan="5" class="empty">没有符合条件的结果</td></tr>';
+    '<tr><td colspan="5" class="empty">' + (watching
+      ? '在「节点总览」点节点名旁的 ☆，就能在这里查看它的运行情况。'
+      : '没有符合条件的结果') + '</td></tr>';
 }
-function view(d) {
-  detail = d;
-  $("title").textContent = d ? "逐卡明细" : "节点总览";
-  $("listTitle").textContent = d ? "加速卡列表" : "选机列表";
+function view(id) {
+  activeView = id;
+  const watching = id === "markedNav";
+  $("title").textContent = viewTitles[id];
+  $("listTitle").textContent = watching ? "关注的节点" : id === "detailNav" ? "加速卡列表" : "选机列表";
   if (!profile && !demo) $("title").textContent = "连接节点雷达";
-  $("overview").classList.toggle("on", !d);
-  $("detailNav").classList.toggle("on", d);
+  for (const nav of Object.keys(viewTitles)) $(nav).classList.toggle("on", id === nav);
+  for (const el of [document.querySelector(".hero"), $("capacity"), $("vendor"), $("search")]) el.hidden = watching;
   render();
   document.querySelector("main").scrollTop = 0;
 }
-$("overview").onclick = () => view(false);
-$("detailNav").onclick = () => view(true);
 $("vendor").onchange = $("sort").onchange = $("search").oninput = render;
 $("capacity").onclick = (event) => {
   const pick = event.target.closest("button[data-count]");
@@ -411,21 +449,40 @@ function copySelection(text) {
   if (text) bridge({ action: "copy", value: text });
 }
 function pick(e) {
+  const button = e.target.closest("[data-mark]");
+  if (button) {
+    const name = button.dataset.mark;
+    const vendor = button.closest("tr").dataset.vendor;
+    toggleMark(name);
+    const buttons = Array.from($("rows").querySelectorAll("[data-mark]"));
+    const next = buttons.find(b => b.dataset.mark === name && b.closest("tr").dataset.vendor === vendor);
+    (next ?? buttons[0] ?? $("markedNav")).focus({preventScroll: true});
+    return;
+  }
   let r = e.target.closest("tr[data-name]");
   if (r) {
-    const node = snapshot.nodes.find(n => n.name === r.dataset.name);
+    const node = snapshot.nodes.find(n => n.name === r.dataset.name) ?? missingNode(r.dataset.name);
     const group = node && vendorGroups(node).find(n => n.vendor === r.dataset.vendor);
     if (group) showRow(group);
   }
 }
 $("rows").onclick = pick;
 $("rows").onkeydown = (e) => {
-  if (e.key === "Enter") pick(e);
+  if (e.key === "Enter" && e.target.matches("tr[data-name]")) pick(e);
 };
 $("close").onclick = () => $("drawer").close();
 let completedSnapshot = null,
   completedLabel = "",
   streaming = false;
+function refreshOpenNode() {
+  if (!$("drawer").open || !selectedNode) return;
+  const node = snapshot.nodes.find(n => n.name === selectedNode.name) ?? missingNode(selectedNode.name);
+  const groups = vendorGroups(node);
+  const group = groups.find(n => n.vendor === selectedNode.vendor);
+  showRow(group ?? (!selectedNode.vendor ? groups[0] : {
+    ...node, cards: [], vendor: selectedNode.vendor, error: node.error || "本轮未读到该厂商的卡数据",
+  }));
+}
 function setStatus(text, busy = false) {
   if (!busy && streaming) {
     streaming = false;
@@ -437,6 +494,7 @@ function setStatus(text, busy = false) {
           hour12: false,
         })
       : "采样已停止 · 可重新刷新";
+    refreshOpenNode();
     render();
   }
   $("notice").textContent = text;
@@ -452,11 +510,7 @@ function showSample(event) {
     streaming = true;
   }
   snapshot.nodes.push(event.node);
-  if ($("drawer").open && selectedNode?.name === event.node.name) {
-    const group = vendorGroups(event.node).find(n => n.vendor === selectedNode.vendor);
-    showRow(group || { ...event.node, cards: [], vendor: selectedNode.vendor,
-      error: event.node.error || "本轮未读到该厂商的卡数据" });
-  }
+  if (event.completed === 1 || selectedNode?.name === event.node.name) refreshOpenNode();
   $("updated").textContent =
     "本轮已返回 " + event.completed + " / " + event.total + " 台";
   setStatus("正在刷新 · 列表显示本轮已返回的节点", true);
@@ -471,6 +525,7 @@ function loadData(data, cached) {
     "　·　" +
     new Date(data.time).toLocaleString("zh-CN", { hour12: false });
   $("updated").textContent = completedLabel;
+  refreshOpenNode();
   setStatus("");
   render();
 }
@@ -512,8 +567,10 @@ function editProfile() {
   toggleMode();
   $("setup").showModal();
 }
-function configure(p) {
+function configure(p, marks = []) {
   profile = p;
+  markedNames = new Set(marks);
+  $("markedCount").textContent = markedNames.size;
   $("gateway").textContent = p?.host || "尚未配置";
   $("disconnect").disabled = !p;
   demo = false;
@@ -521,17 +578,18 @@ function configure(p) {
   $("dashboard").hidden = !p;
   $("refresh").hidden = !p;
   $("detailNav").disabled = !p;
+  $("markedNav").disabled = !p;
   if (!p) {
     $("updated").textContent = "首次使用";
     $("title").textContent = "连接节点雷达";
   } else if (!snapshot.nodes.length)
     $("updated").textContent = "点击刷新采样以连接";
-  if (p) view(detail);
+  if (p) view(activeView);
 }
 function settingsError(message) {
   $("formerr").textContent = message;
 }
-function savedProfile(p, changed) {
+function savedProfile(p, changed, marks) {
   if (changed) {
     completedSnapshot = null;
     streaming = false;
@@ -541,7 +599,7 @@ function savedProfile(p, changed) {
     $("vendor").value = "all";
     $("capacity").querySelector('[data-count="all"]').click();
   }
-  configure(p);
+  configure(p, marks);
   $("setup").close();
   $("refresh").click();
 }
@@ -618,9 +676,10 @@ $("tryDemo").onclick = () => {
   $("dashboard").hidden = false;
   $("refresh").hidden = false;
   $("detailNav").disabled = false;
+  $("markedNav").disabled = false;
   $("updated").textContent = "离线演示 · 全部为模拟数据";
   $("refresh").textContent = "连接我的节点";
-  view(false);
+  view("overview");
 };
 $("settings").onclick = editProfile;
 $("mode").onchange = $("scope").onchange = toggleMode;

@@ -190,6 +190,15 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
   }
   [self.session refreshWithPrevious:self.previous ?: @[]];
 }
+- (NSString *)marksKey {
+  if (!self.profile) return @"markedWorkers.demo";
+  NSArray *fields = [self.profile objectsForKeys:@[@"mode", @"host", @"group", @"account"]
+                                  notFoundMarker:@""];
+  return [@"markedWorkers." stringByAppendingString:jsonText(fields)];
+}
+- (NSArray *)markedWorkers {
+  return [NSUserDefaults.standardUserDefaults stringArrayForKey:self.marksKey] ?: @[];
+}
 - (void)userContentController:(WKUserContentController *)controller
       didReceiveScriptMessage:(WKScriptMessage *)msg {
   if (!msg.frameInfo.isMainFrame)
@@ -204,10 +213,20 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
       [self script:copied ? @"$('copyStatus').textContent='已复制'"
                           : @"$('copyStatus').textContent='复制失败，请重试'"];
     }
+  } else if ([msg.body isKindOfClass:NSDictionary.class] &&
+             [msg.body[@"action"] isEqual:@"setMark"]) {
+    NSString *name = msg.body[@"name"];
+    NSNumber *marked = msg.body[@"marked"];
+    if (![name isKindOfClass:NSString.class] || !name.length ||
+        ![marked isKindOfClass:NSNumber.class]) return;
+    NSMutableOrderedSet *names = [NSMutableOrderedSet orderedSetWithArray:self.markedWorkers];
+    if (marked.boolValue) [names addObject:name];
+    else [names removeObject:name];
+    [NSUserDefaults.standardUserDefaults setObject:names.array forKey:self.marksKey];
   } else if ([msg.body isEqual:@"ready"]) {
     [self script:[NSString
-                     stringWithFormat:@"configure(%@)",
-                                      jsonText(self.profile ?: NSNull.null)]];
+                     stringWithFormat:@"configure(%@,%@)",
+                                      jsonText(self.profile ?: NSNull.null), jsonText(self.markedWorkers)]];
     NSDictionary *record = readJSON(self.cache);
     if ([record isKindOfClass:NSDictionary.class] && self.profile &&
         [record[@"profile"] isEqual:self.profile] &&
@@ -250,9 +269,9 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
       self.previous = nil;
       [[NSFileManager defaultManager] removeItemAtURL:self.cache error:nil];
     }
-    [self script:[NSString stringWithFormat:@"savedProfile(%@,%@)",
+    [self script:[NSString stringWithFormat:@"savedProfile(%@,%@,%@)",
                                             jsonText(profile),
-                                            changed ? @"true" : @"false"]];
+                                            changed ? @"true" : @"false", jsonText(self.markedWorkers)]];
   }
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {
