@@ -615,8 +615,8 @@ function toggleMode() {
   const direct = $("mode").value === "direct";
   const menu = $("mode").value === "menu";
   const all = $("scope").value === "all";
-  $("hostLabel").textContent = direct ? "服务器账号与地址" : "堡垒机账号与地址";
-  $("host").placeholder = direct ? "user@gpu.example.org 或 SSH 别名" : "user@bastion.example.org 或 SSH 别名";
+  $("hostLabel").textContent = direct ? "SSH 命令或服务器地址" : "堡垒机账号与地址";
+  $("host").placeholder = direct ? "ssh -p 2222 alice@gpu.example.org" : "user@bastion.example.org 或 SSH 别名";
   $("scopeLabel").hidden = $("scope").hidden = direct;
   $("manualFields").hidden = direct || all;
   $("nodes").required = !direct && !all;
@@ -627,7 +627,7 @@ function toggleMode() {
   $("group").required = menu && !all;
   $("group").placeholder = all ? "留空读取所有可见项目组" : "完整的项目组名称";
   if (direct) {
-    $("modehelp").textContent = "填写平时 ssh 命令后面的地址或别名。登录后会读取这台服务器的 CPU 和所有可见的加速卡。";
+    $("modehelp").textContent = "粘贴 ssh -p 端口 用户名@地址，也可以填 用户名@地址 或 SSH 别名。服务器要求密码时，点「保存并连接」后会弹出密码框。";
     return;
   }
   $("modehelp").textContent = menu
@@ -642,6 +642,8 @@ function editProfile() {
   $("mode").value = profile?.mode || "direct";
   $("scope").value = profile && profile.mode !== "direct" ? profile.scope || "manual" : "all";
   for (const k of ["host", "group", "account"]) $(k).value = profile?.[k] || "";
+  if (profile?.mode === "direct" && profile.port)
+    $("host").value = "ssh -p " + profile.port + " " + profile.host;
   $("nodes").value = (profile?.nodes || []).join("\n");
   inventoryChosen(profile?.inventoryFile || "");
   toggleMode();
@@ -652,7 +654,8 @@ function configure(p, marks = [], notes = {}) {
   markedNames = new Set(marks);
   workerNotes = new Map(Object.entries(notes));
   $("markedCount").textContent = markedNames.size;
-  $("gateway").textContent = p?.host || "尚未配置";
+  $("gateway").textContent = p?.mode === "direct" && p.port
+    ? p.host + " · " + p.port : p?.host || "尚未配置";
   $("disconnect").disabled = !p;
   demo = false;
   $("welcome").hidden = !!p;

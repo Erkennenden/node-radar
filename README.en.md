@@ -4,7 +4,7 @@
 
 **Which server has four idle GPUs of the same vendor?** NodeRadar is a macOS app for people sharing a lab or engineering cluster. Connect directly to a Linux server or use an SSH bastion to find free card IDs across multiple workers. Filter by NVIDIA GPU, Moore Threads MUSA GPU or Huawei Ascend NPU. The app reads the drivers' existing tools over SSH. Workers need no monitoring agent.
 
-[Download the latest macOS app (ZIP)](https://github.com/Erkennenden/node-radar/releases/latest/download/NodeRadar-macOS-universal.zip) · [v0.8.0 release notes](https://github.com/Erkennenden/node-radar/releases/tag/v0.8.0) · [Connect your workers](#connect-your-workers) · [Troubleshooting](#troubleshooting)
+[Download the latest macOS app (ZIP)](https://github.com/Erkennenden/node-radar/releases/latest/download/NodeRadar-macOS-universal.zip) · [v0.8.1 release notes](https://github.com/Erkennenden/node-radar/releases/tag/v0.8.1) · [Connect your workers](#connect-your-workers) · [Troubleshooting](#troubleshooting)
 
 ![Offline demo showing all nodes, filtering for four free NVIDIA cards on one worker, and opening its card list](docs/find-idle-cards.gif)
 
@@ -27,7 +27,7 @@ Choose **连接我的节点** (connect my nodes) and pick the mode that matches 
 
 | How you reach the worker | What to choose |
 |---|---|
-| One SSH login takes you to the Linux server you want to monitor | Choose **直连一台服务器** (direct SSH). If you normally type `ssh alice@my-worker`, enter `alice@my-worker`. Save and sign in as usual to see CPU usage and every visible accelerator on that server. This works for both single-card and multi-card machines. |
+| One SSH login takes you to the Linux server you want to monitor | Choose **直连一台服务器** (direct SSH). Paste your command, for example `ssh -p 2222 alice@my-worker`, or enter `alice@my-worker` or an SSH alias. Select **保存并连接** (save and connect). You may first be asked to verify the host key. If the server requests a password, the app opens a password prompt. Once connected, you can see CPU usage and every visible accelerator on that server. This works for both single-card and multi-card machines. |
 | You see the English `Group list → Device list → Account list` menus | Select **登录后从设备菜单选机器** (device menu). The default **全观测 · 全部节点** (all nodes) reads the devices your account can access. If a device offers several SSH accounts, specify one in the connection settings. |
 | You get a shell and normally enter another SSH command to reach a worker | Select **通过 SSH 命令或别名跳转** (SSH jump host). If the second command is `ssh alice@gpu-01`, enter `alice@gpu-01` under **只看指定节点** (specific workers). For all nodes, select a UTF-8 inventory with one SSH alias or `user@host` per line. |
 
@@ -39,7 +39,7 @@ NodeRadar reads the available `nvidia-smi`, `mthreads-gmi` and `npu-smi info` ou
 
 ## Troubleshooting
 
-**Still seeing the old “堡垒机菜单响应超时” banner after updating?** v0.7.0 uses this generic message. Quit NodeRadar with ⌘Q, unzip the latest download and replace the copy in Applications. Select that app in Finder and press ⌘I (Get Info) to check that the version is **0.8.0**. Open that copy and click **刷新采样**. If it times out again, note the stage in the new message.
+**Still seeing the old “堡垒机菜单响应超时” banner after updating?** v0.7.0 uses this generic message. Quit NodeRadar with ⌘Q, unzip the latest download and replace the copy in Applications. Select that app in Finder and press ⌘I (Get Info) to check that the version is **0.8.1**. Open that copy and click **刷新采样**. If it times out again, note the stage in the new message.
 
 | What you see | What to check |
 |---|---|

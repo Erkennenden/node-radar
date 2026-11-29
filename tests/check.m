@@ -7,6 +7,29 @@
 static void checkDirectProfile(void) {
   NSDictionary *direct = @{@"mode": @"direct", @"host": @"alice@gpu.example"};
   NSCAssert(NRValidateProfile(direct) == nil, @"A direct connection needs only the SSH destination");
+  NSDictionary *withPort = @{@"mode": @"direct", @"host": @"alice@gpu.example", @"port": @"2222"};
+  for (NSString *input in @[@"ssh -p 2222 alice@gpu.example", @"  ssh\t-p2222  alice@gpu.example  "]) {
+    NSString *problem = nil;
+    NSCAssert([NRProfileForSaving(@{@"mode": @"direct", @"host": input}, &problem) isEqual:withPort] && !problem,
+              @"A pasted SSH command saves the destination and port separately");
+  }
+  for (NSString *input in @[@"alice@gpu.example", @"ssh alice@gpu.example"]) {
+    NSString *problem = nil;
+    NSCAssert([NRProfileForSaving(@{@"mode": @"direct", @"host": input}, &problem) isEqual:direct],
+              @"Omitting -p leaves the port up to OpenSSH");
+  }
+  for (NSString *bad in @[@"ssh -p 0 gpu", @"ssh -p 65536 gpu", @"ssh -p abc gpu", @"ssh -p 22",
+                          @"ssh -i key gpu", @"ssh -p 22 gpu extra", @"ssh gpu\nextra", @"ssh -p 22 -x"]) {
+    NSString *problem = nil;
+    NSCAssert(!NRProfileForSaving(@{@"mode": @"direct", @"host": bad}, &problem) && problem.length,
+              @"Invalid direct input must fail before it is saved");
+  }
+  NSCAssert(NRValidateProfile(withPort) == nil, @"Saved custom ports can be reopened");
+  NSString *problem6 = nil;
+  NSDictionary *ipv6 = NRProfileForSaving(@{@"mode": @"direct", @"host": @"ssh -p 65535 alice@2001:db8::1"}, &problem6);
+  NSCAssert([ipv6[@"host"] isEqual:@"alice@2001:db8::1"] && [ipv6[@"port"] isEqual:@"65535"], @"IPv6 direct destination");
+  NSCAssert(NRValidateProfile(@{@"mode": @"direct", @"host": @"gpu", @"port": @0}) != nil,
+            @"Invalid saved port types are rejected");
   for (NSString *invalid in @[@"", @"-Ffile", @"ssh alice@gpu"]) {
     NSCAssert(NRValidateProfile(@{@"mode": @"direct", @"host": invalid}) != nil, @"Validate the direct destination");
   }

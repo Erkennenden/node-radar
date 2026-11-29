@@ -1,7 +1,7 @@
 # One logical SSH session on the app-owned authenticated master.
 log_user 0
 set timeout 16
-lassign $argv mode loginHost socket group account target sensorFile targetAddress
+lassign $argv mode loginHost socket group account target sensorFile targetAddress port
 proc fail {message} {puts stderr $message; exit 1}
 proc literal {s} {regsub -all {[][(){}.*+?^$|\\]} $s {\\&}}
 proc menu {pattern stage {firstGroup 0}} {
@@ -107,7 +107,9 @@ if {$mode in {menu groups devices}} {
 } elseif {$mode eq "direct"} {
     # Run the probe on the authenticated host. The guard prevents a fresh login
     # if its control socket vanishes between connection and sampling.
-    set ssh [list /usr/bin/ssh -T -S $socket -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=/usr/bin/false -- $loginHost /bin/sh -s]
+    set ssh [list /usr/bin/ssh -T -S $socket -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=/usr/bin/false]
+    if {$port ne ""} {lappend ssh -p $port}
+    lappend ssh -- $loginHost /bin/sh -s
     set channel [open [list | {*}$ssh < $sensorFile 2>@1] r]
     spawn -noecho -open $channel
     match_max 131072

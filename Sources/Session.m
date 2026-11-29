@@ -1,5 +1,6 @@
 #import "Session.h"
 #import "Ascend.h"
+#include <arpa/inet.h>
 #import <sys/stat.h>
 
 static BOOL matches(NSString *value, NSString *pattern) {
@@ -10,6 +11,17 @@ static BOOL validTarget(NSString *name) {
   return matches(
       name,
       @"\\A(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*\\z");
+}
+static BOOL validDirectHost(NSString *host) {
+  if (validTarget(host)) return YES;
+  NSArray *parts = [host componentsSeparatedByString:@"@"];
+  if (parts.count > 2 || (parts.count == 2 && !matches(parts[0], @"\\A[A-Za-z0-9_][A-Za-z0-9_.-]*\\z")))
+    return NO;
+  NSString *ip = parts.lastObject;
+  if (ip.length > 2 && [ip hasPrefix:@"["] && [ip hasSuffix:@"]"])
+    ip = [ip substringWithRange:NSMakeRange(1, ip.length - 2)];
+  struct in6_addr address;
+  return matches(ip, @"\\A[0-9A-Fa-f:.]+\\z") && inet_pton(AF_INET6, ip.UTF8String, &address) == 1;
 }
 NSArray *NRReadNodeFile(NSString *path, NSString **problem) {
   NSError *err = nil;
@@ -46,9 +58,17 @@ NSString *NRValidateProfile(NSDictionary *p) {
   for (NSString *key in @[ @"mode", @"host" ])
     if (![p[key] isKindOfClass:NSString.class])
       return @"连接配置缺少字段。";
+  if ([p[@"mode"] isEqual:@"direct"]) {
+    if (!validDirectHost(p[@"host"]))
+      return @"请填写服务器地址、SSH 别名，或粘贴 ssh -p 端口 用户名@地址。";
+    NSString *port = p[@"port"];
+    if (port && (![port isKindOfClass:NSString.class] || !matches(port, @"\\A[0-9]{1,5}\\z") ||
+                 port.integerValue < 1 || port.integerValue > 65535))
+      return @"SSH 端口须为 1 到 65535 之间的整数。";
+    return nil;
+  }
   if (!validTarget(p[@"host"]))
     return @"请填写 SSH 别名、主机名或 user@host。自定义端口可写在 SSH 配置里。";
-  if ([p[@"mode"] isEqual:@"direct"]) return nil;
   BOOL menu = [p[@"mode"] isEqual:@"menu"];
   if (!menu && ![p[@"mode"] isEqual:@"jump"])
     return @"请选择连接方式。";
@@ -83,6 +103,26 @@ NSString *NRValidateProfile(NSDictionary *p) {
     return @"列表含有重复节点。";
   return nil;
 }
+NSDictionary *NRProfileForSaving(NSDictionary *profile, NSString **problem) {
+  if ([profile isKindOfClass:NSDictionary.class] && [profile[@"mode"] isEqual:@"direct"] &&
+      [profile[@"host"] isKindOfClass:NSString.class]) {
+    NSString *input = [profile[@"host"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSRegularExpression *command = [NSRegularExpression regularExpressionWithPattern:
+        @"\\Assh[ \\t]+(?:-p[ \\t]*([^ \\t\\r\\n]+)[ \\t]+)?([^\\s]+)\\z" options:0 error:nil];
+    NSTextCheckingResult *match = [command firstMatchInString:input options:0 range:NSMakeRange(0, input.length)];
+    if (match) {
+      NSString *host = [input substringWithRange:[match rangeAtIndex:2]];
+      NSRange port = [match rangeAtIndex:1];
+      profile = port.location == NSNotFound ? @{@"mode": @"direct", @"host": host}
+                : @{@"mode": @"direct", @"host": host, @"port": [input substringWithRange:port]};
+    }
+  }
+  *problem = NRValidateProfile(profile);
+  if (!*problem && [profile[@"mode"] isEqual:@"direct"] && profile[@"port"])
+    return @{@"mode": @"direct", @"host": profile[@"host"], @"port": [@([profile[@"port"] integerValue]) stringValue]};
+  return *problem ? nil : profile;
+}
+
 static NSString *timestamp(void) {
   return [[[NSISO8601DateFormatter alloc] init] stringFromDate:NSDate.date];
 }
@@ -399,13 +439,16 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   NSTask *task = [NSTask new];
   task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/ssh"];
   NSString *logPath = [self.directory stringByAppendingPathComponent:@"ssh.log"];
-  task.arguments = @[
+  NSMutableArray *arguments = [@[
     @"-M", @"-N", @"-S", self.socket, @"-E", logPath, @"-o", @"LogLevel=ERROR",
     @"-o", @"ControlPersist=no", @"-o",
     @"StrictHostKeyChecking=ask", @"-o", @"ConnectTimeout=12", @"-o",
-    @"ServerAliveInterval=15", @"-o", @"ServerAliveCountMax=2", @"--",
-    self.profile[@"host"]
-  ];
+    @"ServerAliveInterval=15", @"-o", @"ServerAliveCountMax=2"
+  ] mutableCopy];
+  if ([self.profile[@"mode"] isEqual:@"direct"] && self.profile[@"port"])
+    [arguments addObjectsFromArray:@[@"-p", self.profile[@"port"]]];
+  [arguments addObjectsFromArray:@[@"--", self.profile[@"host"]]];
+  task.arguments = arguments;
   NSMutableDictionary *env =
       [NSProcessInfo.processInfo.environment mutableCopy];
   env[@"SSH_ASKPASS"] = NSBundle.mainBundle.executablePath;
@@ -448,7 +491,8 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   task.arguments = @[
     [NSBundle.mainBundle pathForResource:@"collect" ofType:@"exp"], mode,
     self.profile[@"host"], self.socket, group, self.profile[@"account"] ?: @"", name,
-    [NSBundle.mainBundle pathForResource:@"sample" ofType:@"sh"], address
+    [NSBundle.mainBundle pathForResource:@"sample" ofType:@"sh"], address,
+    [mode isEqual:@"direct"] ? (self.profile[@"port"] ?: @"") : @""
   ];
   NSMutableDictionary *env =
       [NSProcessInfo.processInfo.environment mutableCopy];

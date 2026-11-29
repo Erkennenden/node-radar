@@ -210,6 +210,8 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
   if (!self.profile) return @"markedWorkers.demo";
   NSArray *fields = [self.profile objectsForKeys:@[@"mode", @"host", @"group", @"account"]
                                   notFoundMarker:@""];
+  if ([self.profile[@"mode"] isEqual:@"direct"] && self.profile[@"port"])
+    fields = [fields arrayByAddingObject:self.profile[@"port"]];
   return [@"markedWorkers." stringByAppendingString:jsonText(fields)];
 }
 - (NSArray *)markedWorkers {
@@ -286,8 +288,8 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
     [self status:@"已关闭本次 SSH 会话。下次刷新时可重新登录。" busy:NO];
   } else if ([msg.body isKindOfClass:NSDictionary.class] &&
              [msg.body[@"action"] isEqual:@"save"]) {
-    NSDictionary *profile = msg.body[@"profile"];
-    NSString *err = NRValidateProfile(profile);
+    NSString *err = nil;
+    NSDictionary *profile = NRProfileForSaving(msg.body[@"profile"], &err);
     if (!err && !saveJSON(self.settings, profile))
       err = @"无法保存本地配置。";
     if (err) {

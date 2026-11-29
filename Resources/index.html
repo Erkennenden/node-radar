@@ -203,11 +203,11 @@
           <option value="jump">通过 SSH 命令或别名跳转</option>
           <option value="menu">登录后从设备菜单选机器</option>
         </select>
-        <label for="host" id="hostLabel">服务器账号与地址</label
+        <label for="host" id="hostLabel">SSH 命令或服务器地址</label
         ><input
           id="host"
           required
-          placeholder="user@gpu.example.org 或 SSH 别名"
+          placeholder="ssh -p 2222 alice@gpu.example.org"
           spellcheck="false"
         />
         <label for="scope" id="scopeLabel">观测范围</label>

@@ -34,6 +34,9 @@ for GPU_COUNT in 1 2; do
     grep -q '^NR_CPU 5' "$tmp/out"
     [ "$(grep -c '^NR_NVIDIA ' "$tmp/out")" = "$GPU_COUNT" ]
 done
+/usr/bin/expect "$tmp/collect.exp" direct alice@gpu.example "$tmp/master" '' '' ignored "$tmp/probe" '' 2222 > "$tmp/out"
+awk '/^-p$/ { getline; if ($0 == "2222") found=1 } END {exit !found}' "$SSH_CALL"
+grep -q '^NR_CPU 5' "$tmp/out"
 /usr/bin/expect "$tmp/collect.exp" jump login.example "$tmp/master" '' '' second-worker "$tmp/probe" '' > "$tmp/out"
 grep -q ' -W .*login.example' "$SSH_CALL"
 grep -q '^NR_CPU 5' "$tmp/out"
