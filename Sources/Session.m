@@ -1,4 +1,6 @@
 #import "Session.h"
+#import "SSHPassword.h"
+#import "AskpassChannel.h"
 #import "Ascend.h"
 #include <arpa/inet.h>
 #import <sys/stat.h>
@@ -348,14 +350,17 @@ NSDictionary *NRParseSample(NSString *name, NSString *output) {
   return row;
 }
 
+static BOOL rejectedSSHLogin(NSString *message) {
+  return [message containsString:@"permission denied"] || [message containsString:@"authentication failed"] ||
+         [message containsString:@"too many authentication failures"];
+}
+
 NSString *NRConnectionAdvice(NSString *diagnostic) {
   NSString *message = diagnostic.lowercaseString;
   if ([message containsString:@"host key verification failed"] ||
       [message containsString:@"host identification has changed"])
     return @"SSH 主机指纹未通过验证。请和管理员核对登录主机的指纹，再点「刷新采样」。";
-  if ([message containsString:@"permission denied"] ||
-      [message containsString:@"authentication failed"] ||
-      [message containsString:@"too many authentication failures"])
+  if (rejectedSSHLogin(message))
     return @"服务器拒绝了 SSH 登录。请核对账号、密码或 SSH 密钥，再点「刷新采样」。";
   return @"SSH 连接失败。请核对登录地址和端口，确认网络可达。如果该地址需要 VPN，请连接后重试。";
 }
@@ -371,6 +376,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
 @property NSArray<NSDictionary *> *menuRoutes;
 @property(copy) NSString *detectedMode;
 @property BOOL stopped;
+@property BOOL retryPasswordManually;
 @end
 
 @implementation NRSession
@@ -458,6 +464,10 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   env[@"SSH_ASKPASS"] = NSBundle.mainBundle.executablePath;
   env[@"SSH_ASKPASS_REQUIRE"] = @"force";
   env[@"DISPLAY"] = @":0";
+  NSString *authPath = [self.directory stringByAppendingPathComponent:@"auth"];
+  NRAskpassChannel *channel = [[NRAskpassChannel alloc] initWithPath:authPath];
+  if (channel) env[@"NODERADAR_AUTH_SOCKET"] = authPath;
+  else [env removeObjectForKey:@"NODERADAR_AUTH_SOCKET"];
   env[@"NODERADAR_ASKPASS"] = @"1";
   env[@"LC_ALL"] = @"C";
   task.environment = env;
@@ -467,10 +477,29 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   if (![self launch:task error:&err])
     return err.localizedDescription ?: @"已断开。";
   self.master = task;
+  __block NRSSHPassword *auth = nil;
   for (int i = 0; i < 1200 && task.running && !self.stopped; i++) {
+    [channel serveMaster:task.processIdentifier reply:^NSDictionary *(NSString *prompt) {
+      if (!auth) {
+        auth = [[NRSSHPassword alloc] initWithProfile:self.profile configuration:NRSSHConfiguration(self.profile)];
+        if (self.retryPasswordManually) [auth retryManually];
+      }
+      if (![auth handlesPrompt:prompt]) return @{@"manual":@YES};
+      NSString *answer = [auth answerWithEntry:^NSString *(BOOL *remember) {
+        __block NSString *value = nil;
+        dispatch_sync(dispatch_get_main_queue(), ^{
+          if (!self.stopped && task.running) value = NRPromptForSSH(prompt, NO, remember);
+        });
+        return value;
+      }];
+      return answer && !self.stopped ? @{@"answer":answer} : @{@"cancel":@YES};
+    }];
     struct stat st;
     if (lstat(self.socket.fileSystemRepresentation, &st) == 0 &&
         S_ISSOCK(st.st_mode)) {
+      self.retryPasswordManually = NO;
+      if (auth && !self.stopped && ![auth authenticated])
+        [self send:@"passwordNotice" payload:@{}];
       [[NSFileManager defaultManager] removeItemAtPath:logPath error:nil];
       return nil;
     }
@@ -481,6 +510,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   NSString *diagnostic = [NSString stringWithContentsOfFile:logPath
                                 encoding:NSUTF8StringEncoding error:nil];
   [[NSFileManager defaultManager] removeItemAtPath:logPath error:nil];
+  if (auth.usedSaved && rejectedSSHLogin(diagnostic.lowercaseString)) self.retryPasswordManually = YES;
   return NRConnectionAdvice(diagnostic ?: @"");
 }
 - (NSString *)adapter:(NSString *)mode

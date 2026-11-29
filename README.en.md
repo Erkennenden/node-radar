@@ -4,7 +4,7 @@
 
 **Which server has four idle GPUs of the same vendor?** NodeRadar is a macOS app for people sharing a lab or engineering cluster. Connect directly to a Linux server or use an SSH bastion to find free card IDs across multiple workers. Filter by NVIDIA GPU, Moore Threads MUSA GPU or Huawei Ascend NPU. The app reads the drivers' existing tools over SSH. Workers need no monitoring agent.
 
-[Download the latest macOS app (ZIP)](https://github.com/Erkennenden/node-radar/releases/latest/download/NodeRadar-macOS-universal.zip) · [v0.9.0 release notes](https://github.com/Erkennenden/node-radar/releases/tag/v0.9.0) · [Connect your workers](#connect-your-workers) · [Troubleshooting](#troubleshooting)
+[Download the latest macOS app (ZIP)](https://github.com/Erkennenden/node-radar/releases/latest/download/NodeRadar-macOS-universal.zip) · [v0.9.1 release notes](https://github.com/Erkennenden/node-radar/releases/tag/v0.9.1) · [Connect your workers](#connect-your-workers) · [Troubleshooting](#troubleshooting)
 
 ![Offline demo showing all nodes, filtering for four free NVIDIA cards on one worker, and opening its card list](docs/find-idle-cards.gif)
 
@@ -24,12 +24,14 @@
 ## Connect your workers
 
 1. Open **连接我的节点** (connect my nodes) or **连接设置** (connection settings). Paste the SSH command you normally use, for example `ssh -p 2222 alice@example.org`, into the single address field. Use your own port, username and address. A `user@host` destination or SSH alias also works.
-2. Click **保存并连接** (save and connect). If the server requests a password, enter it in the **SSH 身份验证** prompt. On your first connection you may also be asked to verify the host key.
+2. Click **保存并连接** (save and connect). If the server requests a password, enter it in the **SSH 身份验证** prompt. Select **在这台 Mac 的钥匙串中记住登录密码** to save the login password in this Mac’s Keychain after successful authentication. Future connections to the same account, host and port can reuse it. On your first connection you may also be asked to verify the host key.
 3. On a Linux shell, NodeRadar shows CPU usage and all visible cards on that host. When it recognizes a supported English device menu (`Group list → Device list → Account list`), it reads every page of workers visible to your account. Click **刷新采样** to update the readings.
 
 **Do you normally enter a second SSH command to reach a worker?** A shell-based jump host initially shows its own readings. Expand **观测范围与节点** (scope and nodes) and choose **指定下游节点（再跳一层 SSH）**. If your second command is `ssh alice@gpu-01`, enter `alice@gpu-01`, one destination per line. For a UTF-8 inventory file, choose **全观测 · 全部节点**. The jump host must allow TCP forwarding. Your Mac needs a verified host key and key-based SSH access to each worker.
 
 Use the same scope settings to limit a device menu to a project group, specify devices or select an account. Saved connections keep their existing scope after an upgrade. Choose **自动识别** (automatic) there to redetect an existing connection.
+
+Under **连接设置**, choose **忘记此连接的密码** to remove the saved password. Verification codes, private-key passphrases and custom challenges remain interactive. If your team requires the password and a one-time code in the same field, leave the checkbox off.
 
 ## Reading the results
 
@@ -37,7 +39,7 @@ NodeRadar reads the available `nvidia-smi`, `mthreads-gmi` and `npu-smi info` ou
 
 ## Troubleshooting
 
-**Still seeing the old “堡垒机菜单响应超时” banner after updating?** v0.7.0 uses this generic message. Quit NodeRadar with ⌘Q, unzip the latest download and replace the copy in Applications. Select that app in Finder and press ⌘I (Get Info) to check that the version is **0.9.0**. Open that copy and click **刷新采样**. If it times out again, note the stage in the new message.
+**Still seeing the old “堡垒机菜单响应超时” banner after updating?** v0.7.0 uses this generic message. Quit NodeRadar with ⌘Q, unzip the latest download and replace the copy in Applications. Select that app in Finder and press ⌘I (Get Info) to check that the version is **0.9.1**. Open that copy and click **刷新采样**. If it times out again, note the stage in the new message.
 
 | What you see | What to check |
 |---|---|

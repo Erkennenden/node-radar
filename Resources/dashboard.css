@@ -810,3 +810,6 @@ dialog h2 {
 @keyframes node-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .row-refresh[aria-busy=true] svg { animation: none; } }
 @media (max-width: 1050px) { .node-cell { gap: 2px; } .node-cell button { width: 23px; } }
+
+#forgetPassword { margin-top: 14px; }
+#passwordStatus:empty { display: none; }

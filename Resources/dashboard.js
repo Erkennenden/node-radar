@@ -567,6 +567,7 @@ function setStatus(text, busy = false) {
   $("notice").textContent = text;
   $("notice").classList.toggle("hidden", !text);
   $("refresh").disabled = busy;
+  $("forgetPassword").disabled = busy;
   if (!busy) refreshingWorker = null;
   for (const button of $("rows").querySelectorAll("[data-refresh]")) {
     button.disabled = busy;
@@ -635,13 +636,20 @@ function toggleMode() {
       ? "标准 SSH 跳板没有统一的设备目录。选择已有的 UTF-8 节点清单，每行一个 SSH 别名或 user@host，刷新时自动重读。"
       : "每行填一个 SSH 别名或 user@host。";
 }
+function savedHostInput() {
+  return profile?.port ? "ssh -p " + profile.port + " " + profile.host : profile?.host || "";
+}
+function updatePasswordControl() {
+  $("forgetPassword").hidden = !profile || $("host").value.trim() !== savedHostInput();
+  $("passwordStatus").textContent = "";
+}
 function editProfile() {
   $("mode").value = profile?.mode || "auto";
   $("routeOptions").open = ["menu", "jump"].includes(profile?.mode);
   $("scope").value = profile?.scope || (["menu", "jump"].includes(profile?.mode) ? "manual" : "all");
-  for (const k of ["host", "group", "account"]) $(k).value = profile?.[k] || "";
-  if (profile?.port)
-    $("host").value = "ssh -p " + profile.port + " " + profile.host;
+  for (const k of ["group", "account"]) $(k).value = profile?.[k] || "";
+  $("host").value = savedHostInput();
+  updatePasswordControl();
   $("nodes").value = (profile?.nodes || []).join("\n");
   inventoryChosen(profile?.inventoryFile || "");
   toggleMode();
@@ -774,6 +782,8 @@ $("mode").onchange = () => {
 };
 $("scope").onchange = toggleMode;
 $("chooseInventory").onclick = () => bridge("chooseInventory");
+$("forgetPassword").onclick = () => bridge("forgetPassword");
+$("host").oninput = updatePasswordControl;
 $("cancelSetup").onclick = () => $("setup").close();
 $("disconnect").onclick = () => bridge("disconnect");
 $("refresh").onclick = () => {

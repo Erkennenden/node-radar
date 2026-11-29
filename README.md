@@ -4,7 +4,7 @@
 
 **跑四卡任务时，哪台服务器有四张同厂商的空闲卡？** NodeRadar 是给共享实验室和研发集群用户的 macOS 应用。用已有的 SSH 账号直连一台 Linux 服务器，或通过堡垒机查看多台 worker。按厂商和卡数筛选，就能找到符合条件的节点和空闲卡号。支持 NVIDIA GPU、摩尔线程 MUSA 和华为昇腾 NPU，计算节点无需安装常驻采集程序。
 
-[下载最新版 macOS App（ZIP）](https://github.com/Erkennenden/node-radar/releases/latest/download/NodeRadar-macOS-universal.zip) · [v0.9.0 更新说明](https://github.com/Erkennenden/node-radar/releases/tag/v0.9.0) · [首次连接](#首次连接) · [常见问题](#常见问题)
+[下载最新版 macOS App（ZIP）](https://github.com/Erkennenden/node-radar/releases/latest/download/NodeRadar-macOS-universal.zip) · [v0.9.1 更新说明](https://github.com/Erkennenden/node-radar/releases/tag/v0.9.1) · [首次连接](#首次连接) · [常见问题](#常见问题)
 
 ![离线演示：从全部节点筛出至少四张空闲 NVIDIA 卡的机器，点开查看卡号](docs/find-idle-cards.gif)
 
@@ -24,7 +24,7 @@
 ## 首次连接
 
 1. 打开 **「连接我的节点」** 或 **「连接设置」**，在同一个输入框粘贴平时的 SSH 登录命令，例如 `ssh -p 2222 alice@example.org`。换成你自己的端口、用户名和地址即可，也可以填 `用户名@地址` 或 SSH 别名。
-2. 点 **「保存并连接」**。使用密码登录时，按 **「SSH 身份验证」** 提示输入密码。首次连接可能先提示核对主机指纹。
+2. 点 **「保存并连接」**。使用密码登录时，按 **「SSH 身份验证」** 提示输入密码。勾选 **「在这台 Mac 的钥匙串中记住登录密码」**，登录成功后会保存。下次连接同一账号、主机和端口时会自动取用。首次连接可能先提示核对主机指纹。
 3. 登录普通 Linux 服务器后，App 会显示这台服务器的 CPU 和所有可见加速卡。遇到支持的英文设备菜单（`Group list → Device list → Account list`），App 会逐页读取当前账号可见的 worker。「刷新采样」可更新读数。
 
 **平时还要再输一次 SSH 才能进入 worker？** 命令行跳板也会提供普通 shell，默认会看到跳板自身。展开 **「观测范围与节点」**，选 **「指定下游节点（再跳一层 SSH）」**。例如第二步是 `ssh alice@gpu-01`，就填 `alice@gpu-01`，每行一个目标。也可以选择「全观测 · 全部节点」并导入 UTF-8 节点清单。跳板须允许 TCP 转发，Mac 上的 SSH 需要通过已核验的主机指纹以及密钥或 ssh-agent 登录各 worker。
@@ -33,7 +33,7 @@
 
 ## 常见问题
 
-**更新后仍看到「堡垒机菜单响应超时」？** v0.7.0 使用这条通用提示。按 ⌘Q 完全退出 NodeRadar，解压最新版 ZIP，把 NodeRadar 拖入「应用程序」并替换旧副本。在访达中选中刚替换的 App，按 ⌘I（显示简介）核对版本为 **0.9.0**，再从这里双击打开并点「刷新采样」。若仍超时，记下新提示中显示的阶段。
+**更新后仍看到「堡垒机菜单响应超时」？** v0.7.0 使用这条通用提示。按 ⌘Q 完全退出 NodeRadar，解压最新版 ZIP，把 NodeRadar 拖入「应用程序」并替换旧副本。在访达中选中刚替换的 App，按 ⌘I（显示简介）核对版本为 **0.9.1**，再从这里双击打开并点「刷新采样」。若仍超时，记下新提示中显示的阶段。
 
 | 界面提示 | 可以怎么检查 |
 |---|---|
@@ -73,7 +73,7 @@ NodeRadar 在 worker 的 SSH 会话中查找 `nvidia-smi`，先检查 PATH，再
 
 ## 会话与隐私
 
-App 使用 OpenSSH 的 ControlMaster 复用已认证的 SSH 连接。退出 App、手动断开或服务端使会话过期后，再次刷新可重新登录。SSH 密码、密钥口令和认证回答通过 askpass 交给 OpenSSH。连接配置和最近一次可用快照（含节点指标与上述进程信息）保存在 `~/Library/Application Support/NodeRadar/`，更换配置会清除前一个配置的快照。
+App 使用 OpenSSH 的 ControlMaster 复用已认证的 SSH 连接。退出 App、手动断开或服务端使会话过期后，再次刷新可重新登录。「连接设置 → 忘记此连接的密码」可清除保存的密码。密码变更后，若服务器允许重试，App 会再次弹窗；重新输入并勾选即可更新钥匙串。验证码、密钥口令和自定义认证提示需手动回答。若团队要求把密码和动态码填在同一栏，请保持「记住登录密码」未勾选。连接配置和最近一次可用快照（含节点指标与上述进程信息）保存在 `~/Library/Application Support/NodeRadar/`，更换配置会清除前一个配置的快照。
 
 ## 从源码构建
 

@@ -12,27 +12,25 @@ static NSString *jsonText(id obj) {
 }
 
 #import "Session.h"
+#import "AskpassChannel.h"
+#import "SSHPassword.h"
 static int askOpenSSH(NSString *prompt) {
-  [NSApplication sharedApplication];
-  [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-  NSAlert *alert = [NSAlert new];
-  BOOL confirm = getenv("SSH_ASKPASS_PROMPT") &&
-                 !strcmp(getenv("SSH_ASKPASS_PROMPT"), "confirm");
-  confirm = confirm || [prompt containsString:@"yes/no"];
-  alert.messageText = confirm ? @"确认 SSH 主机指纹" : @"SSH 身份验证";
-  alert.informativeText = prompt;
-  NSSecureTextField *input = nil;
-  if (!confirm) {
-    input = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 310, 28)];
-    alert.accessoryView = input;
-    [alert.window setInitialFirstResponder:input];
+  NSDictionary *env = NSProcessInfo.processInfo.environment;
+  NSString *hint = env[@"SSH_ASKPASS_PROMPT"];
+  BOOL confirm = [hint isEqual:@"confirm"] || [prompt containsString:@"yes/no"];
+  NSString *answer = nil;
+  if (!confirm && !hint.length && env[@"NODERADAR_AUTH_SOCKET"] &&
+      NRPasswordPromptLogin(prompt).length) {
+    NSDictionary *reply = NRRequestPassword(env[@"NODERADAR_AUTH_SOCKET"], prompt);
+    if ([reply[@"cancel"] boolValue]) return 1;
+    answer = reply[@"answer"];
   }
-  [alert addButtonWithTitle:confirm ? @"信任此主机" : @"登录"];
-  [alert addButtonWithTitle:@"取消"];
-  [NSApp activateIgnoringOtherApps:YES];
-  if ([alert runModal] != NSAlertFirstButtonReturn)
-    return 1;
-  NSString *answer = confirm ? @"yes" : input.stringValue;
+  if (!answer) {
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    answer = NRPromptForSSH(prompt, confirm, NULL);
+  }
+  if (!answer) return 1;
   [[NSFileHandle fileHandleWithStandardOutput]
       writeData:[[answer stringByAppendingString:@"\n"]
                     dataUsingEncoding:NSUTF8StringEncoding]];
@@ -158,6 +156,13 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
         initWithProfile:self.profile
                   event:^(NSString *kind, NSDictionary *payload) {
                     Monitor *m = weakSelf;
+                    if ([kind isEqual:@"passwordNotice"]) {
+                      NSAlert *notice = [NSAlert new];
+                      notice.messageText = @"已登录，钥匙串未更新";
+                      notice.informativeText = @"请检查登录钥匙串是否已解锁，以及 NodeRadar 的访问权限。";
+                      [notice beginSheetModalForWindow:m.window completionHandler:nil];
+                      return;
+                    }
                     if ([kind isEqual:@"error"]) {
                       [m status:payload[@"message"] busy:NO];
                       return;
@@ -283,6 +288,12 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
   } else if ([msg.body isKindOfClass:NSDictionary.class] && [msg.body[@"action"] isEqual:@"refreshOne"]) {
     NSString *name = msg.body[@"name"];
     if ([name isKindOfClass:NSString.class] && name.length) [self refreshWorker:name];
+  } else if ([msg.body isEqual:@"forgetPassword"] && self.profile) {
+    NSString *message;
+    if (self.busy) message = @"请等本轮连接完成后再移除密码。";
+    else if ([NRSSHPassword forgetForProfile:self.profile]) message = @"此连接已清除保存的密码。";
+    else message = @"钥匙串未能移除密码，请检查钥匙串是否已解锁。";
+    [self script:[NSString stringWithFormat:@"$('passwordStatus').textContent=%@", jsonText(message)]];
   } else if ([msg.body isEqual:@"disconnect"]) {
     [self disconnect];
     [self status:@"已关闭本次 SSH 会话。下次刷新时可重新登录。" busy:NO];
@@ -298,7 +309,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
       return;
     }
     BOOL changed = ![self.profile isEqual:profile];
-    [self disconnect];
+    if (changed) [self disconnect];
     self.profile = [profile copy];
     if (changed) {
       self.snapshot = nil;
