@@ -10,7 +10,10 @@
 
 ## 先试一下
 
-1. 下载 **NodeRadar-macOS-universal.zip**，解压并将 NodeRadar 拖入「应用程序」。支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。下载包使用 ad hoc 签名，尚未经过 Apple 公证，macOS 可能阻止首次打开。[Apple 下载应用说明](https://support.apple.com/102445)
+1. 从本仓库的 Releases 下载 **NodeRadar-macOS-universal.zip**，解压，将 NodeRadar 拖入「应用程序」后双击。支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。
+
+   **首次打开 v0.7.0 时出现「Apple 无法验证 NodeRadar」？** 这个版本尚未经过 Apple 公证。确认安装包来自本仓库且你信任它后，在提示框点 **「完成」**，打开 **「系统设置」→「隐私与安全性」**，向下找到 NodeRadar，点 **「仍要打开」** 并按提示确认。之后可直接双击这个 App。[Apple 官方说明](https://support.apple.com/zh-cn/102445)
+
 2. 第一次打开可以点 **「先看演示」**。演示使用模拟数据，可直接体验选机器，无需账号或网络。
 3. 要跑四卡 CUDA 任务，在厂商菜单里选 **NVIDIA**，再选 **「至少 4 张」**。点节点名进入「加速卡」，在「硬件详情」里选择卡号，查看它的传感器和设备信息。切到 **「系统与进程」** 可以判断 CPU 和内存是否够用。
 

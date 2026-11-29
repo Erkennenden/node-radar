@@ -10,7 +10,10 @@
 
 ## Try it without a cluster
 
-1. Download **NodeRadar-macOS-universal.zip**, unzip it and move the app to Applications. It supports Intel and Apple silicon on macOS 13 or later. The current release is ad hoc signed and has not been notarized by Apple.
+1. Download **NodeRadar-macOS-universal.zip** from this repository’s Releases, unzip it, move NodeRadar to Applications and double-click it. It supports Intel and Apple silicon on macOS 13 or later.
+
+   **If macOS says Apple cannot verify NodeRadar on first launch**, v0.7.0 is ad hoc signed and has not been notarized. If you trust the copy you downloaded from this repository, click **Done**, go to **System Settings → Privacy & Security**, find NodeRadar, choose **Open Anyway** and confirm. You can then open this copy by double-clicking it. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
 2. Open the app and choose **先看演示** (offline demo). The interface is in Chinese. The demo uses simulated data and requires no SSH credentials.
 3. Choose **NVIDIA** from the vendor menu, then **至少 4 张** (at least four cards). Open a matching node to see utilization and memory per card. **复制空闲卡号** copies the idle IDs for that vendor on that node.
 
