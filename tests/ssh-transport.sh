@@ -40,4 +40,54 @@ grep -q '^NR_CPU 5' "$tmp/out"
 /usr/bin/expect "$tmp/collect.exp" jump login.example "$tmp/master" '' '' second-worker "$tmp/probe" '' > "$tmp/out"
 grep -q ' -W .*login.example' "$SSH_CALL"
 grep -q '^NR_CPU 5' "$tmp/out"
-echo 'Direct and jump SSH transport checks passed.'
+/usr/bin/expect "$tmp/collect.exp" jump login.example "$tmp/master" '' '' second-worker "$tmp/probe" '' 2207 > "$tmp/out"
+grep -q ' -p 2207 -W .*login.example' "$SSH_CALL"
+if grep -Fxq -- '-p' "$SSH_CALL"; then exit 1; fi
+
+# Log the channels so detection cannot silently send input to a device menu or
+# open a fresh authenticated connection when the control socket has gone away.
+cat > "$tmp/ssh" <<'SH'
+#!/bin/sh
+set -eu
+args=" $* "
+case "$args" in *" -S $TEST_SOCKET "*) ;; *) exit 2;; esac
+case "$args" in *" -o ProxyCommand=/usr/bin/false "*) ;; *) exit 2;; esac
+case "$args" in *" -p 2207 "*) ;; *) exit 2;; esac
+while [ "$1" != -- ]; do shift; done
+shift
+[ "$1" = login.example ]
+shift
+if [ "$#" = 0 ]; then
+    echo interactive >> "$SSH_CALL"
+    case "$FIXTURE" in
+        menu) printf 'Group list\n 1 Research\n 1 / 2\n' ;;
+        slow-menu) sleep 3; printf 'Group list\n 1 Research\n 1 / 2\n' ;;
+        exec-only) exit 1 ;;
+        custom) printf 'lab ❯ ' ;;
+        *) printf 'user@login:~$ ' ;;
+    esac
+    if IFS= read -r line; then echo 'unexpected interactive input' >> "$SSH_CALL"; fi
+    exit
+fi
+echo exec >> "$SSH_CALL"
+case "$FIXTURE" in
+    normal|custom|exec-only) /bin/sh -c "$1" ;;
+    *) printf 'Command unavailable.\n'; exit 1 ;;
+esac
+SH
+export TEST_SOCKET="$tmp/master"
+detect() {
+    : > "$SSH_CALL"
+    FIXTURE="$1" /usr/bin/expect "$tmp/collect.exp" detect login.example "$TEST_SOCKET" '' '' '' /unused '' 2207
+}
+for fixture in normal custom exec-only; do
+    [ "$(detect "$fixture")" = direct ]
+    [ "$(cat "$SSH_CALL")" = "$(printf 'interactive\nexec')" ]
+done
+[ "$(detect menu)" = menu ]
+[ "$(cat "$SSH_CALL")" = interactive ]
+[ "$(detect slow-menu)" = menu ]
+if detect unknown > "$tmp/out" 2>&1; then exit 1; fi
+grep -q '下游节点' "$tmp/out"
+if grep -q 'unexpected interactive input' "$SSH_CALL"; then exit 1; fi
+echo 'Automatic detection, direct and jump SSH transport checks passed.'

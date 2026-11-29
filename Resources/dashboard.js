@@ -612,24 +612,21 @@ function inventoryChosen(path) {
   $("formerr").textContent = "";
 }
 function toggleMode() {
-  const direct = $("mode").value === "direct";
-  const menu = $("mode").value === "menu";
+  const mode = $("mode").value;
+  const menu = mode === "menu";
+  const scoped = menu || mode === "jump";
   const all = $("scope").value === "all";
-  $("hostLabel").textContent = direct ? "SSH 命令或服务器地址" : "堡垒机账号与地址";
-  $("host").placeholder = direct ? "ssh -p 2222 alice@gpu.example.org" : "user@bastion.example.org 或 SSH 别名";
-  $("scopeLabel").hidden = $("scope").hidden = direct;
-  $("manualFields").hidden = direct || all;
-  $("nodes").required = !direct && !all;
-  $("fileFields").hidden = direct || menu || !all;
+  $("scopeLabel").hidden = $("scope").hidden = !scoped;
+  $("manualFields").hidden = !scoped || all;
+  $("nodes").required = scoped && !all;
+  $("fileFields").hidden = mode !== "jump" || !all;
   $("menuFields").hidden = !menu;
   $("menuFields").open =
     menu && (!all || !!$("group").value || !!$("account").value);
   $("group").required = menu && !all;
   $("group").placeholder = all ? "留空读取所有可见项目组" : "完整的项目组名称";
-  if (direct) {
-    $("modehelp").textContent = "粘贴 ssh -p 端口 用户名@地址，也可以填 用户名@地址 或 SSH 别名。服务器要求密码时，点「保存并连接」后会弹出密码框。";
-    return;
-  }
+  $("modehelp").hidden = !scoped;
+  if (!scoped) return;
   $("modehelp").textContent = menu
     ? all
       ? "每次刷新都会读取授权设备菜单，包含分页里的节点。限定项目组或指定登录账号时，展开下方选项。"
@@ -639,10 +636,11 @@ function toggleMode() {
       : "每行填一个 SSH 别名或 user@host。";
 }
 function editProfile() {
-  $("mode").value = profile?.mode || "direct";
-  $("scope").value = profile && profile.mode !== "direct" ? profile.scope || "manual" : "all";
+  $("mode").value = profile?.mode || "auto";
+  $("routeOptions").open = ["menu", "jump"].includes(profile?.mode);
+  $("scope").value = profile?.scope || (["menu", "jump"].includes(profile?.mode) ? "manual" : "all");
   for (const k of ["host", "group", "account"]) $(k).value = profile?.[k] || "";
-  if (profile?.mode === "direct" && profile.port)
+  if (profile?.port)
     $("host").value = "ssh -p " + profile.port + " " + profile.host;
   $("nodes").value = (profile?.nodes || []).join("\n");
   inventoryChosen(profile?.inventoryFile || "");
@@ -654,7 +652,7 @@ function configure(p, marks = [], notes = {}) {
   markedNames = new Set(marks);
   workerNotes = new Map(Object.entries(notes));
   $("markedCount").textContent = markedNames.size;
-  $("gateway").textContent = p?.mode === "direct" && p.port
+  $("gateway").textContent = p?.port
     ? p.host + " · " + p.port : p?.host || "尚未配置";
   $("disconnect").disabled = !p;
   demo = false;
@@ -690,7 +688,7 @@ function savedProfile(p, changed, marks, notes) {
 $("configform").onsubmit = (e) => {
   e.preventDefault();
   const mode = $("mode").value, host = $("host").value.trim();
-  if (mode === "direct") {
+  if (mode === "auto" || mode === "direct") {
     bridge({action: "save", profile: {mode, host}});
     return;
   }
@@ -770,7 +768,11 @@ $("tryDemo").onclick = () => {
   view("overview");
 };
 $("settings").onclick = editProfile;
-$("mode").onchange = $("scope").onchange = toggleMode;
+$("mode").onchange = () => {
+  $("scope").value = $("mode").value === "jump" ? "manual" : "all";
+  toggleMode();
+};
+$("scope").onchange = toggleMode;
 $("chooseInventory").onclick = () => bridge("chooseInventory");
 $("cancelSetup").onclick = () => $("setup").close();
 $("disconnect").onclick = () => bridge("disconnect");
@@ -779,7 +781,7 @@ $("refresh").onclick = () => {
     editProfile();
     return;
   }
-  setStatus(profile.mode === "direct" ? "正在连接服务器…" : "正在连接堡垒机…", true);
+  setStatus("正在连接 " + profile.host + "…", true);
   bridge("refresh");
 };
 setStatus("");

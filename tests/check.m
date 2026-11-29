@@ -1,8 +1,65 @@
 #import "../Sources/Session.h"
 
 @interface NRSession (RouteTests)
+- (NSString *)resolveMode;
 - (NSArray *)targets:(NSString **)error;
+- (NSDictionary *)collect:(NSDictionary *)route;
+- (NSString *)adapter:(NSString *)mode group:(NSString *)group name:(NSString *)name
+              address:(NSString *)address error:(NSString **)error;
 @end
+
+@interface FixtureSession : NRSession
+@property NSString *detection;
+@property NSInteger detections;
+@end
+@implementation FixtureSession
+- (NSString *)adapter:(NSString *)mode group:(NSString *)group name:(NSString *)name
+              address:(NSString *)address error:(NSString **)error {
+  if ([mode isEqual:@"detect"]) {
+    self.detections++;
+    return self.detection;
+  }
+  if ([mode isEqual:@"groups"]) return @"Research\n";
+  if ([mode isEqual:@"devices"] && [group isEqual:@"Research"])
+    return @"192.0.2.1\tworker-a\n192.0.2.2\tworker-b\n";
+  if ([mode isEqual:@"menu"] && [name isEqual:@"worker-b"] && [address isEqual:@"192.0.2.2"])
+    return @"NR_CPU 25\n";
+  if ([mode isEqual:@"direct"] && [name isEqual:@"login"]) return @"NR_CPU 25\n";
+  *error = @"Unexpected route";
+  return nil;
+}
+@end
+
+static void checkAutomaticRoutes(void) {
+  for (NSString *mode in @[@"direct", @"menu"]) {
+    FixtureSession *session = [[FixtureSession alloc] initWithProfile:@{@"mode": @"auto", @"host": @"login"}
+                                                                event:^(NSString *kind, NSDictionary *payload) {}];
+    session.detection = @"unrecognized";
+    NSCAssert([session resolveMode].length, @"An unknown endpoint is retryable");
+    session.detection = mode;
+    NSCAssert(![session resolveMode] && ![session resolveMode] && session.detections == 2,
+              @"Reuse the successful result for subsequent refreshes");
+    NSString *error = nil;
+    NSArray *routes = [session targets:&error];
+    NSCAssert(!error && routes.count == ([mode isEqual:@"menu"] ? 2 : 1), @"Automatic target selection");
+    NSCAssert([[session collect:routes.lastObject][@"cpu"] isEqual:@25], @"Sample using the detected route");
+  }
+}
+
+static void checkSharedSSHInput(void) {
+  for (NSString *mode in @[@"auto", @"jump", @"menu"]) {
+    NSMutableDictionary *input = [@{@"mode": mode, @"host": @"ssh -p 02222 lab@example.org"} mutableCopy];
+    if (![mode isEqual:@"auto"])
+      [input addEntriesFromDictionary:@{@"scope": @"manual", @"nodes": @[@"worker"], @"group": @"lab", @"account": @""}];
+    NSMutableDictionary *expected = [input mutableCopy];
+    expected[@"host"] = @"lab@example.org";
+    expected[@"port"] = @"2222";
+    NSString *problem = nil;
+    NSCAssert([NRProfileForSaving(input, &problem) isEqual:expected] && !problem, @"Parse commands without losing route settings");
+    input[@"host"] = @"ssh -p 65536 lab";
+    NSCAssert(!NRProfileForSaving(input, &problem) && problem.length, @"Validate the port for every route");
+  }
+}
 
 static void checkDirectProfile(void) {
   NSDictionary *direct = @{@"mode": @"direct", @"host": @"alice@gpu.example"};
@@ -124,6 +181,8 @@ int main(int argc, const char *argv[]) {
   @autoreleasepool {
     checkGPUVendors();
     checkDirectProfile();
+    checkSharedSSHInput();
+    checkAutomaticRoutes();
     checkHardware();
     NSMutableDictionary *p = [@{
       @"mode" : @"jump",

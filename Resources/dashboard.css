@@ -755,10 +755,10 @@ dialog h2 {
   }
 }
 
-#menuFields {
+#routeOptions, #menuFields {
   margin-top: 14px;
 }
-#menuFields summary {
+#routeOptions summary {
   cursor: pointer;
   color: var(--muted);
   font-weight: 600;

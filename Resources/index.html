@@ -197,55 +197,53 @@
     <dialog id="setup">
       <form id="configform">
         <header><h2>连接设置</h2></header>
-        <label for="mode">平时怎样进入节点？</label
-        ><select id="mode">
-          <option value="direct">直连一台服务器</option>
-          <option value="jump">通过 SSH 命令或别名跳转</option>
-          <option value="menu">登录后从设备菜单选机器</option>
-        </select>
-        <label for="host" id="hostLabel">SSH 命令或服务器地址</label
-        ><input
-          id="host"
-          required
-          placeholder="ssh -p 2222 alice@gpu.example.org"
-          spellcheck="false"
-        />
-        <label for="scope" id="scopeLabel">观测范围</label>
-        <select id="scope">
-          <option value="all">全观测 · 全部节点</option>
-          <option value="manual">只看指定节点</option>
-        </select>
-        <p id="modehelp" class="help"></p>
-        <div id="manualFields" hidden>
-          <label for="nodes">指定节点（每行一个）</label>
-          <textarea
-            id="nodes"
-            rows="3"
-            spellcheck="false"
-            placeholder="gpu-01&#10;gpu-02"
-          ></textarea>
-        </div>
-        <div id="fileFields" hidden>
-          <button type="button" class="secondary" id="chooseInventory">
-            选择节点清单…
-          </button>
-          <p id="inventoryPath" class="help"></p>
-        </div>
-        <details id="menuFields">
-          <summary>项目组与登录账号</summary>
-          <label for="group">项目组</label
-          ><input id="group" placeholder="留空读取所有可见项目组" />
-          <label for="account">节点登录账号</label
-          ><input
-            id="account"
-            spellcheck="false"
-            placeholder="只有一个 SSH 账号时可留空"
-          />
+        <label for="host">SSH 命令或服务器地址</label>
+        <input id="host" required autofocus spellcheck="false"
+          placeholder="ssh -p 2222 alice@example.org" aria-describedby="loginHelp" />
+        <p class="help" id="loginHelp">粘贴平时登录用的 SSH 命令，也可填用户名@地址或 SSH 别名。点「保存并连接」后按提示输入密码。</p>
+        <p class="help">自动识别时，普通服务器显示本机读数，设备菜单列出可访问的节点。平时还要再输一次 SSH 的话，可在下方指定节点。</p>
+        <details id="routeOptions">
+          <summary>观测范围与节点（可选）</summary>
+          <label for="mode">要查看哪些节点？</label>
+          <select id="mode">
+            <option value="auto">自动识别</option>
+            <option value="jump">指定下游节点（再跳一层 SSH）</option>
+            <option value="menu">指定设备菜单的项目组或账号</option>
+            <option value="direct">仅查看登录的服务器</option>
+          </select>
+          <label for="scope" id="scopeLabel">观测范围</label>
+          <select id="scope">
+            <option value="all">全观测 · 全部节点</option>
+            <option value="manual">只看指定节点</option>
+          </select>
+          <p id="modehelp" class="help"></p>
+          <div id="manualFields" hidden>
+            <label for="nodes">指定节点（每行一个）</label>
+            <textarea
+              id="nodes"
+              rows="3"
+              spellcheck="false"
+              placeholder="gpu-01&#10;gpu-02"
+            ></textarea>
+          </div>
+          <div id="fileFields" hidden>
+            <button type="button" class="secondary" id="chooseInventory">
+              选择节点清单…
+            </button>
+            <p id="inventoryPath" class="help"></p>
+          </div>
+          <details id="menuFields">
+            <summary>项目组与登录账号</summary>
+            <label for="group">项目组</label
+            ><input id="group" placeholder="留空读取所有可见项目组" />
+            <label for="account">节点登录账号</label
+            ><input
+              id="account"
+              spellcheck="false"
+              placeholder="只有一个 SSH 账号时可留空"
+            />
+          </details>
         </details>
-        <p class="help">
-          首次刷新时登录。App 打开期间可复用 SSH
-          会话；配置和最近的采样保存在这台 Mac 上。
-        </p>
         <p id="formerr" role="alert"></p>
         <div class="buttons">
           <button id="cancelSetup" type="button">取消</button

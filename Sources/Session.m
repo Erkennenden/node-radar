@@ -12,7 +12,7 @@ static BOOL validTarget(NSString *name) {
       name,
       @"\\A(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*\\z");
 }
-static BOOL validDirectHost(NSString *host) {
+static BOOL validLoginHost(NSString *host) {
   if (validTarget(host)) return YES;
   NSArray *parts = [host componentsSeparatedByString:@"@"];
   if (parts.count > 2 || (parts.count == 2 && !matches(parts[0], @"\\A[A-Za-z0-9_][A-Za-z0-9_.-]*\\z")))
@@ -58,17 +58,14 @@ NSString *NRValidateProfile(NSDictionary *p) {
   for (NSString *key in @[ @"mode", @"host" ])
     if (![p[key] isKindOfClass:NSString.class])
       return @"连接配置缺少字段。";
-  if ([p[@"mode"] isEqual:@"direct"]) {
-    if (!validDirectHost(p[@"host"]))
-      return @"请填写服务器地址、SSH 别名，或粘贴 ssh -p 端口 用户名@地址。";
-    NSString *port = p[@"port"];
-    if (port && (![port isKindOfClass:NSString.class] || !matches(port, @"\\A[0-9]{1,5}\\z") ||
-                 port.integerValue < 1 || port.integerValue > 65535))
-      return @"SSH 端口须为 1 到 65535 之间的整数。";
+  if (!validLoginHost(p[@"host"]))
+    return @"请填写服务器地址、SSH 别名，或粘贴 ssh -p 端口 用户名@地址。";
+  NSString *port = p[@"port"];
+  if (port && (![port isKindOfClass:NSString.class] || !matches(port, @"\\A[0-9]{1,5}\\z") ||
+               port.integerValue < 1 || port.integerValue > 65535))
+    return @"SSH 端口须为 1 到 65535 之间的整数。";
+  if ([p[@"mode"] isEqual:@"auto"] || [p[@"mode"] isEqual:@"direct"])
     return nil;
-  }
-  if (!validTarget(p[@"host"]))
-    return @"请填写 SSH 别名、主机名或 user@host。自定义端口可写在 SSH 配置里。";
   BOOL menu = [p[@"mode"] isEqual:@"menu"];
   if (!menu && ![p[@"mode"] isEqual:@"jump"])
     return @"请选择连接方式。";
@@ -104,7 +101,7 @@ NSString *NRValidateProfile(NSDictionary *p) {
   return nil;
 }
 NSDictionary *NRProfileForSaving(NSDictionary *profile, NSString **problem) {
-  if ([profile isKindOfClass:NSDictionary.class] && [profile[@"mode"] isEqual:@"direct"] &&
+  if ([profile isKindOfClass:NSDictionary.class] &&
       [profile[@"host"] isKindOfClass:NSString.class]) {
     NSString *input = [profile[@"host"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSRegularExpression *command = [NSRegularExpression regularExpressionWithPattern:
@@ -113,13 +110,18 @@ NSDictionary *NRProfileForSaving(NSDictionary *profile, NSString **problem) {
     if (match) {
       NSString *host = [input substringWithRange:[match rangeAtIndex:2]];
       NSRange port = [match rangeAtIndex:1];
-      profile = port.location == NSNotFound ? @{@"mode": @"direct", @"host": host}
-                : @{@"mode": @"direct", @"host": host, @"port": [input substringWithRange:port]};
+      NSMutableDictionary *parsed = [profile mutableCopy];
+      parsed[@"host"] = host;
+      parsed[@"port"] = port.location == NSNotFound ? nil : [input substringWithRange:port];
+      profile = parsed;
     }
   }
   *problem = NRValidateProfile(profile);
-  if (!*problem && [profile[@"mode"] isEqual:@"direct"] && profile[@"port"])
-    return @{@"mode": @"direct", @"host": profile[@"host"], @"port": [@([profile[@"port"] integerValue]) stringValue]};
+  if (!*problem && profile[@"port"]) {
+    NSMutableDictionary *parsed = [profile mutableCopy];
+    parsed[@"port"] = [@([profile[@"port"] integerValue]) stringValue];
+    return parsed;
+  }
   return *problem ? nil : profile;
 }
 
@@ -367,6 +369,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
 @property NSString *directory;
 @property NSString *socket;
 @property NSArray<NSDictionary *> *menuRoutes;
+@property(copy) NSString *detectedMode;
 @property BOOL stopped;
 @end
 
@@ -423,6 +426,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
     if (self.stopped)
       return @"会话已断开。";
     self.menuRoutes = nil;
+    self.detectedMode = nil;
     if (self.master.running)
       [self.master terminate];
     if (self.master)
@@ -445,7 +449,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
     @"StrictHostKeyChecking=ask", @"-o", @"ConnectTimeout=12", @"-o",
     @"ServerAliveInterval=15", @"-o", @"ServerAliveCountMax=2"
   ] mutableCopy];
-  if ([self.profile[@"mode"] isEqual:@"direct"] && self.profile[@"port"])
+  if (self.profile[@"port"])
     [arguments addObjectsFromArray:@[@"-p", self.profile[@"port"]]];
   [arguments addObjectsFromArray:@[@"--", self.profile[@"host"]]];
   task.arguments = arguments;
@@ -492,7 +496,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
     [NSBundle.mainBundle pathForResource:@"collect" ofType:@"exp"], mode,
     self.profile[@"host"], self.socket, group, self.profile[@"account"] ?: @"", name,
     [NSBundle.mainBundle pathForResource:@"sample" ofType:@"sh"], address,
-    [mode isEqual:@"direct"] ? (self.profile[@"port"] ?: @"") : @""
+    self.profile[@"port"] ?: @""
   ];
   NSMutableDictionary *env =
       [NSProcessInfo.processInfo.environment mutableCopy];
@@ -519,13 +523,29 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   *error = err.localizedDescription ?: @"会话已断开";
   return nil;
 }
+- (NSString *)samplingMode {
+  return self.detectedMode ?: self.profile[@"mode"];
+}
+- (BOOL)includesAllNodes {
+  return [self.profile[@"mode"] isEqual:@"auto"] || [self.profile[@"scope"] isEqual:@"all"];
+}
+- (NSString *)resolveMode {
+  if (![[self samplingMode] isEqual:@"auto"]) return nil;
+  NSString *error = nil;
+  NSString *result = [[self adapter:@"detect" group:@"" name:@"" address:@"" error:&error]
+      stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if (![result isEqual:@"direct"] && ![result isEqual:@"menu"])
+    return error ?: @"无法识别 SSH 登录后的环境。";
+  self.detectedMode = result;
+  return nil;
+}
 - (NSArray *)targets:(NSString **)error {
-  if ([self.profile[@"mode"] isEqual:@"direct"])
+  if ([[self samplingMode] isEqual:@"direct"])
     return @[@{@"name": self.profile[@"host"], @"group": @"", @"address": @""}];
-  BOOL all = [self.profile[@"scope"] isEqual:@"all"];
-  BOOL menu = [self.profile[@"mode"] isEqual:@"menu"];
+  BOOL all = [self includesAllNodes];
+  BOOL menu = [[self samplingMode] isEqual:@"menu"];
   NSMutableArray *targets = [NSMutableArray array];
-  NSString *group = self.profile[@"group"];
+  NSString *group = self.profile[@"group"] ?: @"";
   if (!all || !menu) {
     NSArray *names = all ? NRReadNodeFile(self.profile[@"inventoryFile"], error)
                          : self.profile[@"nodes"];
@@ -593,7 +613,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
 }
 - (NSDictionary *)collect:(NSDictionary *)route {
   NSString *error = nil;
-  NSString *text = [self adapter:self.profile[@"mode"]
+  NSString *text = [self adapter:[self samplingMode]
                            group:route[@"group"]
                             name:route[@"name"]
                          address:route[@"address"]
@@ -615,12 +635,12 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
 }
 - (void)refreshWithPrevious:(NSArray *)previous worker:(NSString *)name {
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-    NSString *err = [self connect];
+    NSString *err = [self connect] ?: [self resolveMode];
     if (err) {
       [self send:@"error" payload:@{@"message" : err}];
       return;
     }
-    BOOL menuInventory = [self.profile[@"mode"] isEqual:@"menu"] && [self.profile[@"scope"] isEqual:@"all"];
+    BOOL menuInventory = [[self samplingMode] isEqual:@"menu"] && [self includesAllNodes];
     NSArray *targets = name && menuInventory ? self.menuRoutes : nil;
     if (!targets) {
       targets = [self targets:&err];

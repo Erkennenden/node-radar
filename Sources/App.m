@@ -195,7 +195,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                                 m.cache,
                                 @{@"profile" : m.profile, @"data" : payload}))
                           [m status:@"本轮已完成，本地快照写入失败。" busy:NO];
-                      } else if ([m.profile[@"mode"] isEqual:@"direct"]) {
+                      } else if ([payload[@"nodes"] count] == 1) {
                         NSDictionary *server = [payload[@"nodes"] firstObject];
                         [m status:server[@"error"] ?: @"未收到服务器的采样结果，请重新连接。" busy:NO];
                       } else
@@ -210,7 +210,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
   if (!self.profile) return @"markedWorkers.demo";
   NSArray *fields = [self.profile objectsForKeys:@[@"mode", @"host", @"group", @"account"]
                                   notFoundMarker:@""];
-  if ([self.profile[@"mode"] isEqual:@"direct"] && self.profile[@"port"])
+  if (self.profile[@"port"])
     fields = [fields arrayByAddingObject:self.profile[@"port"]];
   return [@"markedWorkers." stringByAppendingString:jsonText(fields)];
 }

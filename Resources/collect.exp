@@ -4,14 +4,18 @@ set timeout 16
 lassign $argv mode loginHost socket group account target sensorFile targetAddress port
 proc fail {message} {puts stderr $message; exit 1}
 proc literal {s} {regsub -all {[][(){}.*+?^$|\\]} $s {\\&}}
+set shellPrompt {(?:^|[\r\n])(?:\([^()\r\n]+\)[ \t]*)?(?:[[:alnum:]_.-]+@[[:alnum:]_.-]+:[^\r\n]*|\[[[:alnum:]_.-]+@[[:alnum:]_.-]+[ \t]+[^\r\n]+?\])[#$][ \t]*$}
+set loginSSH [list /usr/bin/ssh -S $socket -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=/usr/bin/false]
+if {$port ne ""} {
+    if {![regexp {^[0-9]{1,5}$} $port]} {fail "SSH 端口无效。"}
+    lappend loginSSH -p $port
+}
 proc menu {pattern stage {firstGroup 0}} {
-    set loginShell {(?!)}
-    if {$firstGroup} {
-        set loginShell {(?:^|[\r\n])(?:\([^()\r\n]+\)[ \t]*)?(?:[[:alnum:]_.-]+@[[:alnum:]_.-]+:[^\r\n]*|\[[[:alnum:]_.-]+@[[:alnum:]_.-]+[ \t]+[^\r\n]+?\])[#$][ \t]*$}
-    }
+    global shellPrompt
+    set loginShell [expr {$firstGroup ? $shellPrompt : {(?!)}}]
     expect {
         -re $pattern {return $expect_out(0,string)}
-        -re $loginShell {fail "SSH 登录后已进入命令行。如果这就是要观测的机器，请在「连接设置」选择「直连一台服务器」。如果还要 ssh 到计算节点，请选择「通过 SSH 命令或别名跳转」。"}
+        -re $loginShell {fail "SSH 登录后已进入命令行。请在「连接设置」的「观测范围与节点」改用「自动识别」，或指定要继续连接的节点。"}
         timeout {
             switch $stage {
                 Group {fail "等待项目组菜单（Group list）超时。请检查 VPN 和网络，并确认堡垒机使用 Group list → Device list → Account list 三级菜单。"}
@@ -22,6 +26,38 @@ proc menu {pattern stage {firstGroup 0}} {
         }
         eof {fail "SSH 会话已结束。请检查 VPN 和网络，再核对节点权限和连接方式。"}
     }
+}
+# The interactive channel receives no input. Some bastions only present their
+# menu on a PTY, while some workers only permit non-interactive exec requests.
+proc probeLogin {argsToSSH timeout {marker ""}} {
+    global loginSSH
+    set markerPattern [expr {$marker eq "" ? {(?!)} : [format {(?:^|[\r\n])%s\r*\n} $marker]}]
+    # A prompt only triggers the exec check. It never proves a host is a worker.
+    set promptPattern [expr {$marker eq "" ? {[#$%❯][ \t]*(?:\x1b\[[0-9;]*m[ \t]*)*$} : {(?!)}}]
+    set child [spawn -noecho {*}$loginSSH {*}$argsToSSH]
+    match_max 131072
+    if {$marker eq ""} {stty rows 65 columns 150 < $spawn_out(slave,name)}
+    expect {
+        -re {(?s)Group list.*?[^0-9](?:0|1) / [0-9]+(?=[^0-9])} {set result menu}
+        -re $markerPattern {set result marker}
+        -re $promptPattern {set result prompt}
+        eof {set result closed}
+        timeout {set result pending}
+    }
+    catch {close}
+    if {$result ne "closed"} {catch {exec /bin/kill -TERM $child}}
+    catch {wait}
+    return $result
+}
+if {$mode eq "detect"} {
+    set first [probeLogin [list -tt -- $loginHost] $timeout]
+    if {$first eq "menu"} {puts menu; exit 0}
+    set marker NR_SHELL_[pid]_[clock clicks]
+    set command [format {printf '%%s\n' %s} $marker]
+    set result [probeLogin [list -T -n -- $loginHost $command] $timeout $marker]
+    if {$result eq "marker"} {puts direct; exit 0}
+    if {$result eq "menu"} {puts menu; exit 0}
+    fail "SSH 已登录，但未识别到设备菜单或可执行采样的命令行。若平时还要跳转，请在「连接设置」展开「观测范围与节点」并指定下游节点。否则请核对服务器是否允许执行 SSH 命令，或是否提供 Group list 设备菜单。"
 }
 set f [open $sensorFile r]
 set cmd [read $f]
@@ -83,7 +119,7 @@ proc browse {kind operation wanted {ip ""}} {
     fail "授权菜单中找不到指定的项目组或节点"
 }
 if {$mode in {menu groups devices}} {
-    spawn -noecho /usr/bin/ssh -S $socket -o BatchMode=yes -o ProxyCommand=/usr/bin/false -tt -- $loginHost
+    spawn -noecho {*}$loginSSH -tt -- $loginHost
     match_max 131072
     stty rows 65 columns 150 < $spawn_out(slave,name)
     if {$mode eq "groups"} {
@@ -107,16 +143,15 @@ if {$mode in {menu groups devices}} {
 } elseif {$mode eq "direct"} {
     # Run the probe on the authenticated host. The guard prevents a fresh login
     # if its control socket vanishes between connection and sampling.
-    set ssh [list /usr/bin/ssh -T -S $socket -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=/usr/bin/false]
-    if {$port ne ""} {lappend ssh -p $port}
-    lappend ssh -- $loginHost /bin/sh -s
+    set ssh [list {*}$loginSSH -T -- $loginHost /bin/sh -s]
     set channel [open [list | {*}$ssh < $sensorFile 2>@1] r]
     spawn -noecho -open $channel
     match_max 131072
 } else {
     # The control socket is generated locally and the jump host is validated.
     # OpenSSH expands the target alias and port using the user's SSH config.
-    set proxy [format {/usr/bin/ssh -S '%s' -o BatchMode=yes -o ProxyCommand=/usr/bin/false -W '[%%h]:%%p' -- '%s'} $socket $loginHost]
+    set loginPort [expr {$port eq "" ? "" : " -p $port"}]
+    set proxy [format {/usr/bin/ssh -S '%s' -o BatchMode=yes -o ProxyCommand=/usr/bin/false%s -W '[%%h]:%%p' -- '%s'} $socket $loginPort $loginHost]
     spawn -noecho /usr/bin/ssh -T -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o "ProxyCommand=$proxy" -- $target $cmd
     match_max 131072
 }
