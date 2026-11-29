@@ -59,7 +59,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
 @property NSURL *cache;
 @property NSDictionary *profile;
 @property BOOL busy;
-@property NSArray *previous;
+@property NSDictionary *snapshot;
 @end
 @implementation Monitor
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -137,7 +137,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                                         busy ? @"true" : @"false"]];
 }
 - (void)display:(NSDictionary *)data cached:(BOOL)cached {
-  self.previous = data[@"nodes"];
+  self.snapshot = data;
 
   [self script:[NSString stringWithFormat:@"loadData(%@,%@)", jsonText(data),
                                           cached ? @"true" : @"false"]];
@@ -148,10 +148,10 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
   self.session = nil;
   [self status:@"" busy:NO];
 }
-- (void)refresh {
+- (void)refreshWorker:(NSString *)name {
   if (self.busy || !self.profile)
     return;
-  [self status:@"正在连接并采样…" busy:YES];
+  [self status:name ? [@"正在刷新 " stringByAppendingString:name] : @"正在连接并采样…" busy:YES];
   if (!self.session) {
     __weak Monitor *weakSelf = self;
     self.session = [[NRSession alloc]
@@ -167,7 +167,20 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                                                            jsonText(payload)]];
                       return;
                     }
-                    if ([kind isEqual:@"result"]) {
+                    BOOL single = [kind isEqual:@"single"];
+                    if (single || [kind isEqual:@"result"]) {
+                      if (single) {
+                        NSMutableDictionary *merged = [(m.snapshot ?: @{}) mutableCopy];
+                        NSMutableArray *rows = [(merged[@"nodes"] ?: @[]) mutableCopy];
+                        NSUInteger i = [rows indexOfObjectPassingTest:^BOOL(NSDictionary *row, NSUInteger idx, BOOL *stop) {
+                          return [row[@"name"] isEqual:payload[@"name"]];
+                        }];
+                        if (i == NSNotFound) [rows addObject:payload];
+                        else rows[i] = payload;
+                        merged[@"nodes"] = rows;
+                        merged[@"updatedWorker"] = payload[@"name"];
+                        payload = merged;
+                      }
                       m.busy = NO;
                       BOOL usable = [payload[@"nodes"] count] == 0;
                       for (NSDictionary *node in payload[@"nodes"])
@@ -188,7 +201,7 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                     }
                   }];
   }
-  [self.session refreshWithPrevious:self.previous ?: @[]];
+  [self.session refreshWithPrevious:self.snapshot[@"nodes"] ?: @[] worker:name];
 }
 - (NSString *)marksKey {
   if (!self.profile) return @"markedWorkers.demo";
@@ -198,6 +211,12 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
 }
 - (NSArray *)markedWorkers {
   return [NSUserDefaults.standardUserDefaults stringArrayForKey:self.marksKey] ?: @[];
+}
+- (NSString *)notesKey {
+  return [@"notes." stringByAppendingString:self.marksKey];
+}
+- (NSDictionary *)workerNotes {
+  return [NSUserDefaults.standardUserDefaults dictionaryForKey:self.notesKey] ?: @{};
 }
 - (void)userContentController:(WKUserContentController *)controller
       didReceiveScriptMessage:(WKScriptMessage *)msg {
@@ -223,10 +242,18 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
     if (marked.boolValue) [names addObject:name];
     else [names removeObject:name];
     [NSUserDefaults.standardUserDefaults setObject:names.array forKey:self.marksKey];
+  } else if ([msg.body isKindOfClass:NSDictionary.class] &&
+             [msg.body[@"action"] isEqual:@"setNote"]) {
+    NSString *name = msg.body[@"name"], *note = msg.body[@"note"];
+    if (![name isKindOfClass:NSString.class] || !name.length || ![note isKindOfClass:NSString.class]) return;
+    NSMutableDictionary *notes = [self.workerNotes mutableCopy];
+    if (note.length) notes[name] = note;
+    else [notes removeObjectForKey:name];
+    [NSUserDefaults.standardUserDefaults setObject:notes forKey:self.notesKey];
   } else if ([msg.body isEqual:@"ready"]) {
     [self script:[NSString
-                     stringWithFormat:@"configure(%@,%@)",
-                                      jsonText(self.profile ?: NSNull.null), jsonText(self.markedWorkers)]];
+                     stringWithFormat:@"configure(%@,%@,JSON.parse(%@))",
+                                      jsonText(self.profile ?: NSNull.null), jsonText(self.markedWorkers), jsonText(jsonText(self.workerNotes))]];
     NSDictionary *record = readJSON(self.cache);
     if ([record isKindOfClass:NSDictionary.class] && self.profile &&
         [record[@"profile"] isEqual:self.profile] &&
@@ -247,7 +274,10 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                                                      jsonText(panel.URL.path)]];
                }];
   } else if ([msg.body isEqual:@"refresh"]) {
-    [self refresh];
+    [self refreshWorker:nil];
+  } else if ([msg.body isKindOfClass:NSDictionary.class] && [msg.body[@"action"] isEqual:@"refreshOne"]) {
+    NSString *name = msg.body[@"name"];
+    if ([name isKindOfClass:NSString.class] && name.length) [self refreshWorker:name];
   } else if ([msg.body isEqual:@"disconnect"]) {
     [self disconnect];
     [self status:@"已关闭本次 SSH 会话。下次刷新时可重新登录。" busy:NO];
@@ -266,12 +296,12 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
     [self disconnect];
     self.profile = [profile copy];
     if (changed) {
-      self.previous = nil;
+      self.snapshot = nil;
       [[NSFileManager defaultManager] removeItemAtURL:self.cache error:nil];
     }
-    [self script:[NSString stringWithFormat:@"savedProfile(%@,%@,%@)",
+    [self script:[NSString stringWithFormat:@"savedProfile(%@,%@,%@,JSON.parse(%@))",
                                             jsonText(profile),
-                                            changed ? @"true" : @"false", jsonText(self.markedWorkers)]];
+                                            changed ? @"true" : @"false", jsonText(self.markedWorkers), jsonText(jsonText(self.workerNotes))]];
   }
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {

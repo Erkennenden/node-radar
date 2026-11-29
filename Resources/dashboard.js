@@ -2,6 +2,7 @@ const $ = (x) => document.getElementById(x);
 let snapshot = { nodes: [] };
 let activeView = "overview";
 let markedNames = new Set();
+let workerNotes = new Map(), refreshingWorker = null;
 let cardFilter = "all",
   selectedNode = null,
   demo = false,
@@ -26,6 +27,7 @@ const icons = {
     '<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M6 7h1m-1 10h1"/>',
   refresh: '<path d="M20 7a8 8 0 1 0 0 9M20 2v5h-5"/>',
   markedNav: '<path d="m12 2.8 2.8 5.7 6.3.9-4.55 4.45 1.07 6.25L12 17.15l-5.62 2.95 1.07-6.25L2.9 9.4l6.3-.9Z"/>',
+  note: '<path d="m15.5 5.5 3 3M4 20l4.5-1 12-12a2.1 2.1 0 0 0-3-3l-12 12L4 20Z" stroke-linejoin="round"/>',
 };
 const icon = (k) =>
   '<svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">' +
@@ -57,6 +59,48 @@ function updateDetailMark() {
   const marked = markedNames.has(selectedNode.name);
   $("drawerMark").textContent = marked ? "★ 已标记" : "☆ 标记并置顶";
   $("drawerMark").setAttribute("aria-pressed", String(marked));
+}
+function noteButton(name) {
+  const hasNote = workerNotes.has(name);
+  const hint = escapeHTML((hasNote ? "编辑备注 · " : "添加备注 · ") + name);
+  return '<button type="button" class="mark-button note-button' + (hasNote ? ' has-note' : '') +
+    '" data-note="' + escapeHTML(name) + '" title="' + hint + '" aria-label="' + hint + '">' + icon("note") + '</button>';
+}
+function refreshButton(name) {
+  const safeName = escapeHTML(name), hint = "只刷新 " + safeName;
+  return '<button type="button" class="mark-button row-refresh" data-refresh="' + safeName + '" title="' + hint +
+    '" aria-label="' + hint + '" aria-busy="' + (refreshingWorker === name) + '"' +
+    ($("refresh").disabled ? ' disabled' : '') + '>' + icon("refresh") + '</button>';
+}
+function editNote(name) {
+  $("noteWorker").textContent = name;
+  $("noteText").value = workerNotes.get(name) ?? "";
+  $("noteEditor").showModal();
+  $("noteText").focus();
+}
+$("drawerNote").onclick = () => editNote(selectedNode.name);
+$("cancelNote").onclick = () => $("noteEditor").close();
+$("noteForm").onsubmit = event => {
+  event.preventDefault();
+  const name = $("noteWorker").textContent, note = $("noteText").value.trim();
+  if (note) workerNotes.set(name, note);
+  else workerNotes.delete(name);
+  bridge({action: "setNote", name, note});
+  $("noteEditor").close();
+  if ($("drawer").open) updateDetailNote();
+  render();
+};
+$("noteEditor").onclose = () => {
+  const name = $("noteWorker").textContent;
+  const opener = $("drawer").open ? $("drawerNote") :
+    Array.from($("rows").querySelectorAll("[data-note]")).find(b => b.dataset.note === name);
+  opener?.focus({preventScroll: true});
+};
+function updateDetailNote() {
+  const note = workerNotes.get(selectedNode.name);
+  $("detailMemo").textContent = note ?? "";
+  $("detailMemo").hidden = !note;
+  $("drawerNote").textContent = note ? "编辑备注" : "添加备注";
 }
 $("drawerMark").onclick = () => toggleMark(selectedNode.name);
 const known = (c) => c.util != null && c.used != null,
@@ -245,6 +289,7 @@ function showRow(node) {
   const select = $("hardwareCard"), previous = sameGroup ? select.value : null;
   selectedNode = node;
   updateDetailMark();
+  updateDetailNote();
   select.replaceChildren(...node.cards.map(c => new Option(
     (node.vendor === "Ascend" ? "NPU " : "卡 ") + c.id + " · " + c.model, String(c.id))));
   if (previous != null && node.cards.some(c => String(c.id) === previous)) select.value = previous;
@@ -324,7 +369,7 @@ function render() {
       a.name.localeCompare(b.name),
   );
   const best = candidates[0];
-  $("pickLabel").textContent = cachedView
+  $("pickLabel").textContent = snapshot.updatedWorker ? "按各节点最近读数推荐" : cachedView
     ? "上次采样的候选节点"
     : demo
       ? "演示候选节点"
@@ -390,10 +435,12 @@ function render() {
         );
       }
     } else if (matching(n, null) || n.cards.some((c) => matching(n, c))) {
+      const note = escapeHTML(workerNotes.get(n.name) ?? "");
+      const memo = note ? '<span class="worker-note" title="' + note + '">' + note + '</span>' : '';
       lines.push(
         row(
-          '<td class="name"><div class="node-cell">' + markButton(n.name) + '<span>' +
-            label +
+          '<td class="name"><div class="node-cell">' + markButton(n.name) + noteButton(n.name) + refreshButton(n.name) + '<span>' +
+            label + memo +
             '</span></div></td><td class="count">' +
             (n.cards.length ? idle(n) + " / " + n.cards.length : "—") +
             '</td><td><span class="cards">' +
@@ -449,6 +496,24 @@ function copySelection(text) {
   if (text) bridge({ action: "copy", value: text });
 }
 function pick(e) {
+  const edit = e.target.closest("[data-note]");
+  if (edit) { editNote(edit.dataset.note); return; }
+  const refresh = e.target.closest("[data-refresh]");
+  if (refresh) {
+    if ($("refresh").disabled) return;
+    const name = refresh.dataset.refresh;
+    if (demo) {
+      const node = snapshot.nodes.find(n => n.name === name);
+      if (node) node.time = new Date().toISOString();
+      setStatus("离线演示 · 已刷新 " + name);
+      render();
+      return;
+    }
+    refreshingWorker = name;
+    setStatus("正在刷新 " + name, true);
+    bridge({action:"refreshOne", name});
+    return;
+  }
   const button = e.target.closest("[data-mark]");
   if (button) {
     const name = button.dataset.mark;
@@ -490,9 +555,9 @@ function setStatus(text, busy = false) {
     cachedView = !!completedSnapshot;
     $("updated").textContent = completedSnapshot
       ? "上次完成的采样 · " +
-        new Date(completedSnapshot.time).toLocaleString("zh-CN", {
+        (completedSnapshot.time ? new Date(completedSnapshot.time).toLocaleString("zh-CN", {
           hour12: false,
-        })
+        }) : "各节点采样时间见列表")
       : "采样已停止 · 可重新刷新";
     refreshOpenNode();
     render();
@@ -500,8 +565,13 @@ function setStatus(text, busy = false) {
   $("notice").textContent = text;
   $("notice").classList.toggle("hidden", !text);
   $("refresh").disabled = busy;
+  if (!busy) refreshingWorker = null;
+  for (const button of $("rows").querySelectorAll("[data-refresh]")) {
+    button.disabled = busy;
+    button.setAttribute("aria-busy", String(button.dataset.refresh === refreshingWorker));
+  }
   $("refresh").innerHTML =
-    icon("refresh") + (busy ? "正在采样" : demo ? "连接我的节点" : "刷新采样");
+    icon("refresh") + (busy && !refreshingWorker ? "正在采样" : demo ? "连接我的节点" : "刷新采样");
 }
 function showSample(event) {
   if (event.completed === 1) {
@@ -520,13 +590,13 @@ function loadData(data, cached) {
   cachedView = cached;
   streaming = false;
   completedSnapshot = snapshot = data;
-  completedLabel =
-    (cached ? "上次采样 · 刷新可查看当前占用" : "本轮采样") +
+  completedLabel = data.time ?
+    (data.updatedWorker ? "上次全量采样" : cached ? "上次采样 · 刷新可查看当前占用" : "本轮采样") +
     "　·　" +
-    new Date(data.time).toLocaleString("zh-CN", { hour12: false });
+    new Date(data.time).toLocaleString("zh-CN", { hour12: false }) : "各节点采样时间见列表";
   $("updated").textContent = completedLabel;
   refreshOpenNode();
-  setStatus("");
+  setStatus(data.updatedWorker && !cached ? "已刷新 " + data.updatedWorker : "");
   render();
 }
 
@@ -567,9 +637,10 @@ function editProfile() {
   toggleMode();
   $("setup").showModal();
 }
-function configure(p, marks = []) {
+function configure(p, marks = [], notes = {}) {
   profile = p;
   markedNames = new Set(marks);
+  workerNotes = new Map(Object.entries(notes));
   $("markedCount").textContent = markedNames.size;
   $("gateway").textContent = p?.host || "尚未配置";
   $("disconnect").disabled = !p;
@@ -589,7 +660,7 @@ function configure(p, marks = []) {
 function settingsError(message) {
   $("formerr").textContent = message;
 }
-function savedProfile(p, changed, marks) {
+function savedProfile(p, changed, marks, notes) {
   if (changed) {
     completedSnapshot = null;
     streaming = false;
@@ -599,7 +670,7 @@ function savedProfile(p, changed, marks) {
     $("vendor").value = "all";
     $("capacity").querySelector('[data-count="all"]').click();
   }
-  configure(p, marks);
+  configure(p, marks, notes);
   $("setup").close();
   $("refresh").click();
 }

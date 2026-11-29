@@ -132,8 +132,10 @@
         <button class="close" id="close" aria-label="关闭">×</button>
       </header>
       <p class="detailnote" id="dnote"></p>
+      <p class="saved-note" id="detailMemo" hidden></p>
       <div class="detail-actions">
         <button type="button" id="drawerMark" class="secondary"></button>
+        <button type="button" id="drawerNote" class="secondary">备注</button>
         <button type="button" id="copyName" class="secondary">复制节点名</button
         ><button type="button" id="copyCards" class="secondary">
           复制空闲卡号</button
@@ -183,6 +185,14 @@
         </details>
         <p class="detailnote" id="sysUptime"></p>
       </section>
+    </dialog>
+    <dialog id="noteEditor" aria-labelledby="noteTitle" aria-describedby="noteWorker">
+      <form id="noteForm">
+        <h2 id="noteTitle"><label for="noteText">节点备注</label></h2>
+        <p id="noteWorker"></p>
+        <textarea id="noteText" rows="3" autofocus></textarea>
+        <div class="note-actions"><button type="button" id="cancelNote" class="secondary">取消</button><button type="submit" class="refresh">保存</button></div>
+      </form>
     </dialog>
     <dialog id="setup">
       <form id="configform">

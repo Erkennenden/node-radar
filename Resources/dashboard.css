@@ -793,3 +793,20 @@ dialog h2 {
 .mark-button[aria-pressed="true"] { color: #47702a; }
 .mark-button[aria-pressed="true"] svg { fill: currentColor; }
 .nav-count { margin-left: auto; font: 12px var(--mono); }
+.node-cell .worker-note {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  max-width: clamp(12ch,16vw,26ch); white-space: normal; overflow-wrap: anywhere;
+  margin-top: 3px; color: var(--muted); font: 12px/1.35 -apple-system, sans-serif; letter-spacing: normal;
+}
+.saved-note { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); margin: 0 0 12px; }
+#noteEditor { width: 390px; }
+#noteEditor h2 { font: 650 19px -apple-system, sans-serif; }
+#noteWorker { margin: 5px 0 14px; color: var(--muted); font: 12px var(--mono); }
+#noteText { display: block; width: 100%; min-height: 6em; resize: vertical; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 7px; }
+.note-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.note-button.has-note { color: var(--green); }
+.row-refresh:disabled { opacity: .5; }
+.row-refresh[aria-busy=true] svg { animation: node-spin 1s linear infinite; }
+@keyframes node-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .row-refresh[aria-busy=true] svg { animation: none; } }
+@media (max-width: 1050px) { .node-cell { gap: 2px; } .node-cell button { width: 23px; } }

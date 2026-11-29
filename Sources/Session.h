@@ -5,6 +5,7 @@ typedef void (^NREvent)(NSString *kind, NSDictionary *payload);
 @interface NRSession : NSObject
 - (instancetype)initWithProfile:(NSDictionary *)profile event:(NREvent)event;
 - (void)refreshWithPrevious:(NSArray *)previous;
+- (void)refreshWithPrevious:(NSArray *)previous worker:(nullable NSString *)name;
 - (void)disconnect;
 @end
 NSString *_Nullable NRValidateProfile(NSDictionary *profile);

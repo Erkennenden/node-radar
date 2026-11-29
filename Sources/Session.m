@@ -295,6 +295,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
 @property NSTask *master;
 @property NSString *directory;
 @property NSString *socket;
+@property NSArray<NSDictionary *> *menuRoutes;
 @property BOOL stopped;
 @end
 
@@ -350,6 +351,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   @synchronized(self) {
     if (self.stopped)
       return @"会话已断开。";
+    self.menuRoutes = nil;
     if (self.master.running)
       [self.master terminate];
     if (self.master)
@@ -532,15 +534,39 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   return row;
 }
 - (void)refreshWithPrevious:(NSArray *)previous {
+  [self refreshWithPrevious:previous worker:nil];
+}
+- (void)refreshWithPrevious:(NSArray *)previous worker:(NSString *)name {
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     NSString *err = [self connect];
     if (err) {
       [self send:@"error" payload:@{@"message" : err}];
       return;
     }
-    NSArray *targets = [self targets:&err];
+    BOOL menuInventory = [self.profile[@"mode"] isEqual:@"menu"] && [self.profile[@"scope"] isEqual:@"all"];
+    NSArray *targets = name && menuInventory ? self.menuRoutes : nil;
+    if (!targets) {
+      targets = [self targets:&err];
+      if (menuInventory) self.menuRoutes = targets;
+    }
     if (!targets) {
       [self send:@"error" payload:@{@"message" : err ?: @"无法读取节点清单。"}];
+      return;
+    }
+    if (name) {
+      for (NSDictionary *route in targets) {
+        if (![(route[@"display"] ?: route[@"name"]) isEqual:name]) continue;
+        NSDictionary *node = [self collect:route];
+        if ([node[@"cpu"] isKindOfClass:NSNumber.class] || [node[@"cards"] count] || [node[@"system"] count])
+          [self send:@"single" payload:node];
+        else {
+          self.menuRoutes = nil;
+          [self send:@"error" payload:@{@"message": [NSString stringWithFormat:@"%@ 刷新失败：%@。请检查 VPN 和网络后重试。",name,node[@"error"] ?: @"未读到指标"]}];
+        }
+        return;
+      }
+      self.menuRoutes = nil;
+      [self send:@"error" payload:@{@"message":[NSString stringWithFormat:@"当前节点清单中未找到 %@。", name]}];
       return;
     }
     NSMutableDictionary *ranks = [NSMutableDictionary dictionary];

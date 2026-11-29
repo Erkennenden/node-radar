@@ -16,6 +16,8 @@
 
 4. Click **☆** next to a worker to star it and pin it above unstarred workers. The selected sort order applies within each group. Open **已标记** (starred) to track your workers even when they are busy or missing from a sample. Refresh to update their readings. Click the filled star to unpin. Stars are saved on this Mac for each connection.
 
+5. Click the pencil beside a star to add a local note. Save an empty note to remove it. The circular arrow on a row resamples just that worker’s CPU, accelerators and system metrics. Other workers keep their readings and timestamps. Use the toolbar refresh to sample the full inventory.
+
 ## Connect your workers
 
 Choose **连接我的节点** (connect my nodes) and enter the SSH bastion address or alias. For a supported group/device/account menu, NodeRadar can enumerate assets visible to your account. For an ordinary SSH jump host, select a UTF-8 inventory with one SSH alias or `user@host` per line. Jump hosts must allow forwarding, and workers must already support trusted key-based SSH access. Choose **刷新采样** to refresh.
