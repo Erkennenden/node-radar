@@ -1,6 +1,6 @@
 # NodeRadar · 节点雷达
 
-**哪台服务器现在有 4 张空闲的 NVIDIA 或摩尔线程卡？** 在 Mac 上打开 NodeRadar，连接堡垒机，点「至少 4 张」，就能看到符合条件的 Linux 节点、GPU 厂商、具体卡号和 CPU 占用。每次刷新都会自动识别节点上的 NVIDIA 和摩尔线程 MUSA 卡。
+**哪台服务器现在有 4 张空闲的 NVIDIA、摩尔线程或昇腾卡？** 在 Mac 上打开 NodeRadar，连接堡垒机，点「至少 4 张」，就能看到符合条件的 Linux 节点、加速卡厂商、具体卡号和 CPU 占用。每次刷新都会自动识别节点上的 NVIDIA、摩尔线程 MUSA 和华为昇腾 NPU。
 
 [下载 Mac 版](https://github.com/Erkennenden/node-radar/releases/latest) · [首次连接](#首次连接) · [维护者公证指南](docs/notarization.md)
 
@@ -8,9 +8,9 @@
 
 ## 先试一下
 
-1. 下载 **NodeRadar-macOS-universal.zip**，解压并将 NodeRadar 拖入「应用程序」。支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。v0.4.0 下载包使用 ad hoc 签名，尚未经过 Apple 公证，macOS 可能阻止首次打开。[Apple 下载应用说明](https://support.apple.com/102445)
+1. 下载 **NodeRadar-macOS-universal.zip**，解压并将 NodeRadar 拖入「应用程序」。支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。v0.5.0 下载包使用 ad hoc 签名，尚未经过 Apple 公证，macOS 可能阻止首次打开。[Apple 下载应用说明](https://support.apple.com/102445)
 2. 第一次打开可以点 **「先看演示」**。演示使用模拟数据，可直接体验选机器，无需账号或网络。
-3. 要跑四卡 CUDA 任务，在 **「全部 GPU 厂商」** 里选 **NVIDIA**，再选 **「至少 4 张」**。点节点名看该厂商的逐卡利用率、显存，或复制空闲卡号。切到 **「系统与进程」** 可以判断 CPU 和内存是否够用。
+3. 要跑四卡 CUDA 任务，在 **「全部 加速卡厂商」** 里选 **NVIDIA**，再选 **「至少 4 张」**。点节点名进入「加速卡」，在「硬件详情」里选择卡号，查看它的传感器和设备信息。切到 **「系统与进程」** 可以判断 CPU 和内存是否够用。
 
 ## 首次连接
 
@@ -30,13 +30,27 @@
 ## 怎么读结果
 
 - **候选节点**优先选出符合筛选条件、同厂商空闲卡最多的机器，卡数相同时优先 CPU 占用较低的机器。「至少 4 张」要求同一台节点、同一厂商都有足够的卡。例如同一台有 2 张空闲 NVIDIA 和 2 张空闲 MUSA 时，只能满足「至少 2 张」。混装节点按厂商分行，卡号各自独立，节点总数只计一次。「整机全空」要求该节点所有已识别厂商均成功返回且每张卡都空闲。
-- **绿色卡号**表示采样时 GPU 利用率为 0% 且已用显存为 0 MiB。两种厂商使用相同规则。即使只占用 1 MiB，也不会计为空闲。利用率或已用显存为 `N/A` 时显示读数不全。NVIDIA 的卡号取自本次 `nvidia-smi` 的物理 GPU 索引，此版本不枚举 MIG 实例。集群调度器可能已预留部分卡，选中机器后仍需按团队流程申请资源。
+- **绿色卡号**表示采样时 计算占用为 0% 且已用设备内存为零。昇腾按同一个 NPU 编号汇总可见芯片，只有每颗芯片的健康状态为 OK、AI Core 占用和设备内存用量都为零才计为空闲。即使只占用 1 MiB，也不会计为空闲。利用率或已用显存为 `N/A` 时显示读数不全。NVIDIA 的卡号取自本次 `nvidia-smi` 的物理 GPU 索引，此版本不枚举 MIG 实例。集群调度器可能已预留部分卡，选中机器后仍需按团队流程申请资源。
 - **CPU 与系统负载**。点节点名 →「系统与进程」可读到总 CPU 占用、1 / 5 / 15 分钟平均负载和运行时长。展开「各逻辑 CPU 占用」可定位繁忙的核。总占用与逐核占用取自同一个约 1 秒的采样区间。
 - **内存与进程**。可用内存来自 Linux 的 `MemAvailable`。交换空间单独显示，容量为零时标为「未启用」。下方列出当前可见进程中驻留内存（RSS）最高的 5 项，显示进程名、PID、状态、CPU 和 RSS。进程 CPU 是启动以来的平均占用，使用多个核时可能超过 100%。App 只读取进程名，不采集完整命令行参数。
-- **采样环境**。节点使用 Linux `/proc`、POSIX shell、awk、sed、procps 的 `ps` 和 GNU timeout。App 自动调用远端 SSH 会话中可用的 `nvidia-smi` 和 `mthreads-gmi`，分别读取卡号、型号、利用率与显存。一个工具失败时，另一个工具的读数仍可查看。只有 CPU 的机器也能查看系统详情。Mac 和服务器都无需安装额外的监控服务。旧版本的 GPU 快照按 MUSA 显示，点「刷新采样」可重新识别。[NVIDIA 查询工具说明](https://docs.nvidia.com/deploy/nvidia-smi/index.html)
+- **采样环境**。节点使用 Linux `/proc`、POSIX shell、awk、sed、procps 的 `ps` 和 GNU timeout。App 自动调用远端 SSH 会话中可用的 `nvidia-smi`、`mthreads-gmi` 和 `npu-smi info`，分别读取卡号、型号、利用率与显存。一个工具失败时，其他工具的读数仍可查看。只有 CPU 的机器也能查看系统详情。Mac 和服务器都无需安装额外的监控服务。v0.3 及更早版本的 GPU 快照按 MUSA 显示，点「刷新采样」可重新识别。[NVIDIA 查询工具说明](https://docs.nvidia.com/deploy/nvidia-smi/index.html)
 - **上次采样**标明这是保存在本机的历史结果。刷新后会显示本轮返回的节点和采样时间。
 
 ![模拟节点的系统与进程详情，显示可用内存、CPU、平均负载和按驻留内存排序的进程](docs/node-detail.png)
+
+## 一张卡里能看到什么
+
+在节点详情的「加速卡」页签里，选择「硬件详情」旁的卡号。字段由远端驱动提供，缺失值显示为「—」。打开「先看演示」可以离线查看三个厂商的示例。
+
+| 厂商 | 硬件详情 |
+|---|---|
+| 摩尔线程 MUSA | 温度、PCI 总线地址、PCIe 链路宽度、驱动版本。当前解析常见的 `mthreads-gmi` 表格。 |
+| NVIDIA | 温度、功耗、SM 时钟频率、PCI 总线地址和驱动版本。旧驱动拒绝扩展查询时会重试基础查询，保留利用率和显存。 |
+| 华为昇腾 | NPU 与芯片编号、驱动列出的 Device 或 Phy-ID、芯片健康、AI Core 利用率、温度、功耗、PCI 总线，以及 HBM 或设备内存。 |
+
+昇腾支持 `npu-smi info` 中以 NPU/Chip 两行显示一条记录的表格。优先使用 HBM 列，仅有 Memory 列时使用设备内存。卡内有多颗芯片时，列表显示最高 AI Core 占用和芯片内存合计，详情保留各芯片原始读数。复制的卡号是 NPU 编号，设备编号另列。驱动和系统自身的内存占用也算入用量。当前覆盖这三种厂商，昇腾和 NVIDIA 使用模拟驱动输出验证。[华为昇腾输出示例](https://www.hiascend.com/doc_center/source/en/mindx-dl/300/interconnection/csig/intercong_000024.html)
+
+![昇腾模拟节点的加速卡详情和单芯片传感器读数](docs/hardware.png)
 
 ## 会话与隐私
 

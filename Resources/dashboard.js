@@ -35,14 +35,16 @@ for (const [id, label] of [
 ])
   $(id).innerHTML = icon(id) + "<span>" + label + "</span>";
 const known = (c) => c.util != null && c.used != null,
-  free = (c) => known(c) && c.util === 0 && c.used === 0,
+  free = (c) => (c.vendor !== "Ascend" || c.healthy === true) && known(c) && c.util === 0 && c.used === 0,
   idle = (n) => n.cards.filter(free).length,
   percent = (x) => (x == null ? "—" : x.toFixed(1) + "%"),
   time = (x) =>
     x ? new Date(x).toLocaleTimeString("zh-CN", { hour12: false }) : "—";
 const gib = (mib) => mib == null ? "—" :
   (mib / 1024).toLocaleString("zh-CN", { maximumFractionDigits: 3 });
-const cardmem = (c) => c.used == null && c.total == null ? "—" :
+const vendorLabel = vendor => vendor === "Ascend" ? "华为昇腾" : vendor;
+const cardmem = (c) => c.vendor === "Ascend" ?
+  (c.used ?? "—") + " / " + (c.total ?? "—") + " MB" : c.used == null && c.total == null ? "—" :
   gib(c.used) + " / " + gib(c.total) + " GiB";
 function cardInfo(c) {
   return (
@@ -164,14 +166,58 @@ function showPanel(system) {
 $("seeCards").onclick = () => showPanel(false);
 $("seeSystem").onclick = () => showPanel(true);
 $("coreDetails").ontoggle = renderCores;
+function renderHardware() {
+  const card = selectedNode?.cards[$("hardwareCard").selectedIndex];
+  const panel = $("hardwareData");
+  panel.replaceChildren();
+  if (!card) return;
+  const unit = (value, suffix) => value == null ? null : value + " " + suffix;
+  function metrics(items) {
+    const dl = document.createElement("dl");
+    dl.className = "hardware-metrics";
+    for (const [label, value] of items) {
+      const cell = document.createElement("div");
+      const dt = document.createElement("dt");
+      const dd = document.createElement("dd");
+      dt.textContent = label;
+      dd.textContent = value ?? "—";
+      cell.append(dt, dd);
+      dl.append(cell);
+    }
+    panel.append(dl);
+  }
+  if (card.vendor === "Ascend") {
+    for (const chip of card.chips || []) {
+      const title = document.createElement("h4");
+      title.textContent = "NPU " + card.id + " · 芯片 " + (chip.chip ?? "—") +
+        (chip.device == null ? "" : " · " + (chip.deviceLabel || "设备") + " " + chip.device);
+      panel.append(title);
+      metrics([["健康状态", chip.health], ["AI Core 占用", percent(chip.util)],
+        [chip.memoryType || "设备内存", cardmem({...chip, vendor: "Ascend"})],
+        ["温度", unit(chip.temp, "°C")], ["功耗", unit(chip.watts, "W")], ["PCI 总线", chip.bus]]);
+    }
+  } else {
+    metrics([["温度", unit(card.temp, "°C")], ["功耗", unit(card.watts, "W")],
+      ["计算单元频率", unit(card.clock, "MHz")], ["PCI 总线", card.bus],
+      ["驱动版本", card.driver], ["PCIe 链路宽度", card.link]]);
+  }
+}
+$("hardwareCard").onchange = renderHardware;
 function showRow(node) {
   const opening = !$("drawer").open;
+  const sameGroup = !opening && selectedNode?.name === node.name && selectedNode.vendor === node.vendor;
+  const select = $("hardwareCard"), previous = sameGroup ? select.value : null;
   selectedNode = node;
+  select.replaceChildren(...node.cards.map(c => new Option(
+    (node.vendor === "Ascend" ? "NPU " : "卡 ") + c.id + " · " + c.model, String(c.id))));
+  if (previous != null && node.cards.some(c => String(c.id) === previous)) select.value = previous;
+  $("hardware").hidden = !node.cards.length;
+  renderHardware();
   $("copyStatus").textContent = "";
   $("copyCards").disabled = !idle(node);
   $("dname").textContent = node.name;
   $("dnote").textContent =
-    (node.vendor ? node.vendor + "　·　" : "") + "CPU " +
+    (node.vendor ? vendorLabel(node.vendor) + "　·　" : "") + "CPU " +
     percent(node.cpu) +
     "　·　" +
     time(node.time) +
@@ -254,7 +300,7 @@ function render() {
   $("bestNode").disabled = !best;
   $("bestNode").onclick = best ? () => showRow(best) : null;
   $("bestInfo").textContent = best
-    ? best.vendor + " 空闲卡号 " +
+    ? vendorLabel(best.vendor) + " 空闲卡号 " +
       best.cards
         .filter(free)
         .map((c) => c.id)
@@ -265,8 +311,8 @@ function render() {
       ? "可调整厂商、卡数或刷新后再看。"
       : "刷新后会优先列出空闲卡较多的机器。";
   let headers = detail
-    ? ["节点 / 厂商", "卡号", "型号", "GPU 利用率", "显存已用 / 总量"]
-    : ["节点 / 厂商", "空闲卡", "GPU 卡号", "CPU 占用", "采样时间"];
+    ? ["节点 / 厂商", "卡号", "型号", "计算占用", "设备内存已用 / 总量"]
+    : ["节点 / 厂商", "空闲卡", "卡号", "CPU 占用", "采样时间"];
   $("head").innerHTML =
     "<tr>" +
     headers
@@ -284,7 +330,7 @@ function render() {
   for (const n of nodes) {
     let name = escapeHTML(n.name);
     const vendor = escapeHTML(n.vendor);
-    const label = name + (vendor ? '<small class="vendor-label">' + vendor + '</small>' : '');
+    const label = name + (vendor ? '<small class="vendor-label">' + escapeHTML(vendorLabel(n.vendor)) + '</small>' : '');
     let row = (items) =>
       '<tr tabindex="0" data-name="' + name + '" data-vendor="' + vendor + '">' + items + "</tr>";
     if (detail) {
@@ -334,7 +380,7 @@ function render() {
 function view(d) {
   detail = d;
   $("title").textContent = d ? "逐卡明细" : "节点总览";
-  $("listTitle").textContent = d ? "GPU 卡列表" : "选机列表";
+  $("listTitle").textContent = d ? "加速卡列表" : "选机列表";
   if (!profile && !demo) $("title").textContent = "连接节点雷达";
   $("overview").classList.toggle("on", !d);
   $("detailNav").classList.toggle("on", d);
@@ -554,8 +600,14 @@ $("tryDemo").onclick = () => {
       },
       cards: Array.from({ length: 8 }, (_, id) => ({
         id,
-        vendor: i % 2 ? "NVIDIA" : "MUSA",
-        model: i % 2 ? "NVIDIA A100-SXM4-80GB" : "MTT GPU",
+        vendor: i === 2 ? "Ascend" : i % 2 ? "NVIDIA" : "MUSA",
+        model: i === 2 ? "910B" : i % 2 ? "NVIDIA A100-SXM4-80GB" : "MTT GPU",
+        temp: 38 + id, driver: i % 2 ? "560.0" : "5.3.0", bus: "0000:0" + id + ":00.0",
+        watts: i % 2 ? 56 + id : null, clock: i % 2 ? 900 : null, link: i % 2 ? null : "16x(16x)",
+        healthy: i === 2 ? true : undefined,
+        chips: i === 2 ? [{chip:"0",device:String(id),health:"OK",temp:38+id,watts:62+id,
+          bus:"0000:0" + id + ":00.0",util:id < count ? 0 : 74,used:id < count ? 0 : 32768,
+          total:81920,memoryType:"HBM"}] : undefined,
         util: id < count ? 0 : 74,
         used: id < count ? 0 : 32768,
         total: 81920,

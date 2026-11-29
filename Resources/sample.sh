@@ -41,10 +41,24 @@ if command -v mthreads-gmi >/dev/null 2>&1; then
 fi
 if command -v nvidia-smi >/dev/null 2>&1; then
     printf '%s\n' 'NR_PROBE NVIDIA'
-    if gpu_rows=$(timeout -k 1s 8s nvidia-smi \
-        --query-gpu=index,utilization.gpu,memory.used,memory.total,name \
-        --format=csv,noheader,nounits 2>/dev/null); then
-        printf '%s\n' "$gpu_rows" | sed 's/^/NR_NVIDIA /'
+    fields=index,utilization.gpu,memory.used,memory.total
+    detail=temperature.gpu,power.draw,clocks.current.sm,pci.bus_id,driver_version
+    if gpu_rows=$(timeout -k 1s 8s nvidia-smi --query-gpu="$fields,$detail,name" --format=csv,noheader,nounits 2>/dev/null); then
+        printf '%s\n' "$gpu_rows" | sed 's/^/NR_NV_DETAIL /'
+    else
+        status=$?
+        # Older drivers may reject a field in the extended query.
+        if [ "$status" != 124 ] && [ "$status" != 137 ] &&
+            gpu_rows=$(timeout -k 1s 8s nvidia-smi --query-gpu="$fields,name" --format=csv,noheader,nounits 2>/dev/null); then
+            printf '%s\n' "$gpu_rows" | sed 's/^/NR_NVIDIA /'
+        fi
+    fi
+fi
+if command -v npu-smi >/dev/null 2>&1; then
+    printf '%s\n' 'NR_PROBE Ascend'
+    if npu_rows=$(timeout -k 1s 8s npu-smi info 2>/dev/null); then
+        printf '%s\n' "$npu_rows" | awk 'tolower($0) ~ /process[[:space:]]+(id|name|memory)/ {exit}
+            /^[[:space:]]*\|/ {sub(/^[[:space:]]*/, ""); print "NR_ASC", $0}'
     fi
 fi
 printf '\n%s%s\n' NR_ SAMPLED

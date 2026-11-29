@@ -22,9 +22,46 @@ static void checkGPUVendors(void) {
   NSCAssert([node[@"cards"] count] == 1 && [node[@"gpuErrors"] containsObject:@"NVIDIA"],
             @"A failed vendor probe preserves readings from the other driver");
 }
+static void checkHardware(void) {
+  NSString *sample = @"NR_PROBE Ascend\n"
+    @"NR_ASC | NPU Name | Health | Power(W) Temp(C) Hugepages-Usage(page) |\n"
+    @"NR_ASC | Chip Device | Bus-Id | AICore(%) Memory-Usage(MB) HBM-Usage(MB) |\n"
+    @"NR_ASC | 3 910B | OK | 65.2 46 0 / 0 |\n"
+    @"NR_ASC | 0 6 | 0000:01:00.0 | 0 200 / 8000 0 / 32000 |\n"
+    @"NR_ASC | 3 910B | OK | 77 49 0 / 0 |\n"
+    @"NR_ASC | 1 7 | 0000:01:00.1 | 72 100 / 8000 512 / 32000 |\n"
+    @"NR_ASC | 4 910B | Alarm | N/A 80 0 / 0 |\n"
+    @"NR_ASC | 0 8 | 0000:02:00.0 | 0 0/0 0/32000 |\n"
+    @"NR_ASC | 5 910B | OK | 50 38 0 / 0 |\n"
+    @"NR_ASC | 0 9 | 0000:03:00.0 | 0 0/8000 NA |\n";
+  NSArray *cards = NRParseSample(@"node", sample)[@"cards"];
+  NSCAssert(cards.count == 3, @"Count NPU boards, including two chips on a single board");
+  NSDictionary *a = cards[0], *chip = [a[@"chips"] firstObject];
+  NSCAssert([a[@"util"] isEqual:@72] && [a[@"used"] isEqual:@512] && [a[@"total"] isEqual:@64000],
+            @"Aggregate peak AI Core utilization and HBM capacity");
+  NSCAssert([chip[@"device"] isEqual:@"6"] && [chip[@"watts"] isEqual:@65.2] && [chip[@"temp"] isEqual:@46],
+            @"Decode per-chip identity, power and temperature");
+  NSCAssert([cards[1][@"healthy"] isEqual:@NO] && cards[2][@"used"] == NSNull.null,
+            @"Unhealthy boards and missing HBM cannot qualify as idle");
+  NSString *edge = @"NR_ASC | Chip | Bus-Id | AICore(%) Memory-Usage(MB) |\n"
+    @"NR_ASC | 2 310P | OK | NA 42 0/0 |\nNR_ASC | 0 | 0000:01:00.0 | 0 0 / 4096 |\n";
+  NSDictionary *e = [NRParseSample(@"edge", edge)[@"cards"] firstObject];
+  NSCAssert([e[@"used"] isEqual:@0] && [e[@"healthy"] isEqual:@YES] && [e[@"total"] isEqual:@4096],
+            @"Memory-only layouts support an idle device");
+  NSString *duo = [edge stringByAppendingString:@"NR_ASC | 310P | Warning | 11.2 49 0/0 |\nNR_ASC | 1 | 0000:01:00.1 | 7 10/4096 |\n"];
+  NSDictionary *d = [NRParseSample(@"duo", duo)[@"cards"] firstObject];
+  NSCAssert([d[@"chips"] count] == 2 && [d[@"healthy"] isEqual:@NO] &&
+            [d[@"chips"][1][@"temp"] isEqual:@49] && [d[@"used"] isEqual:@10],
+            @"Continuation rows preserve chip health, temperature and usage");
+  NSDictionary *nv = [NRParseSample(@"n", @"NR_NV_DETAIL 2, 15, 1024, 80000, 41, 72.3, 1200, 0000:03:00.0, 560.0, NVIDIA GPU") [@"cards"] firstObject];
+  NSCAssert([nv[@"temp"] isEqual:@41] && [nv[@"watts"] isEqual:@72.3] && [nv[@"clock"] isEqual:@1200], @"NVIDIA sensors");
+  NSDictionary *mt = [NRParseSample(@"m", @"mthreads-gmi:2.5 Driver Version:5.3\n0 MTT GPU |0000:03:00.0 |0% 0MiB(81920MiB)\n Physical N/A |16x(16x) |34C YES\n") [@"cards"] firstObject];
+  NSCAssert([mt[@"bus"] isEqual:@"0000:03:00.0"] && [mt[@"temp"] isEqual:@34] && [mt[@"driver"] isEqual:@"5.3"], @"MUSA sensors");
+}
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     checkGPUVendors();
+    checkHardware();
     NSMutableDictionary *p = [@{
       @"mode" : @"jump",
       @"host" : @"user@gateway.example.org",

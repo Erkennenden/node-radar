@@ -38,7 +38,7 @@
           <span class="mark welcome-mark" aria-hidden="true"><i></i></span>
           <h2>这次任务，哪台机器有空闲卡？</h2>
           <p>
-            连接堡垒机，一起查看 Linux 节点的 CPU、NVIDIA 和摩尔线程 MUSA 显卡的利用率与显存。
+            连接堡垒机，一起查看 Linux 节点的 CPU、NVIDIA、摩尔线程 GPU 和昇腾 NPU 的占用情况。
           </p>
           <div class="welcome-actions">
             <button class="refresh" id="connectFirst">连接我的节点</button
@@ -49,7 +49,7 @@
           <section class="hero">
             <div class="heroleft">
               <div class="kpi">
-                <label>空闲 GPU 卡</label><strong id="idle">—</strong>
+                <label>空闲加速卡</label><strong id="idle">—</strong>
               </div>
               <div class="kpi">
                 <label>有空闲卡的节点</label><strong id="available">—</strong>
@@ -60,7 +60,7 @@
               <button
                 id="bestNode"
                 type="button"
-                title="查看此节点的 GPU、系统和进程"
+                title="查看此节点的加速卡、系统和进程"
               ></button>
               <p id="bestInfo"></p>
             </div>
@@ -89,10 +89,11 @@
               ><span class="badge" id="n">0</span>
             </h2>
             <div class="tools">
-              <select id="vendor" class="controls" aria-label="GPU 厂商">
-                <option value="all">全部 GPU 厂商</option>
+              <select id="vendor" class="controls" aria-label="加速卡厂商">
+                <option value="all">全部 加速卡厂商</option>
                 <option value="NVIDIA">NVIDIA</option>
                 <option value="MUSA">摩尔线程 MUSA</option>
+                <option value="Ascend">华为昇腾 NPU</option>
               </select>
               <input
                 id="search"
@@ -108,8 +109,8 @@
             </div>
           </div>
           <p class="legend" id="legend">
-            <b class="dot"></b>空闲卡 · 利用率 0% 且已用显存 0 MiB
-            <b class="dot busy"></b>有占用
+            <b class="dot"></b>空闲卡 · 利用率 0% 且设备内存占用为零
+            <b class="dot busy"></b>有占用或健康异常
             <b class="dot unknown"></b>读数不全
           </p>
           <div class="wrap">
@@ -119,7 +120,7 @@
             </table>
           </div>
           <p class="help">
-            空闲状态取自各节点的采样时刻。调度系统可能已预留部分卡。
+            昇腾按 NPU 编号计卡，健康异常或未知的卡不计为空闲。空闲状态取自各节点的采样时刻。调度系统可能已预留部分卡。
           </p>
         </div>
       </main>
@@ -137,22 +138,29 @@
         ><span id="copyStatus" role="status"></span>
       </div>
       <div class="detail-switch choices" role="group" aria-label="节点详情">
-        <button type="button" id="seeCards" aria-controls="cardPanel" aria-pressed="true">GPU 卡</button>
+        <button type="button" id="seeCards" aria-controls="cardPanel" aria-pressed="true">加速卡</button>
         <button type="button" id="seeSystem" aria-controls="systemPanel" aria-pressed="false">系统与进程</button>
       </div>
-      <div class="wrap" id="cardPanel">
-        <table>
-          <thead>
-            <tr>
-              <th>卡号</th>
-              <th>型号</th>
-              <th>利用率</th>
-              <th>显存已用 / 总量</th>
-            </tr>
-          </thead>
-          <tbody id="drows"></tbody>
-        </table>
-      </div>
+      <section id="cardPanel">
+        <div class="wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>卡号</th>
+                <th>型号</th>
+                <th>计算占用</th>
+                <th>设备内存已用 / 总量</th>
+              </tr>
+            </thead>
+            <tbody id="drows"></tbody>
+          </table>
+        </div>
+        <section id="hardware" aria-labelledby="hardwareTitle">
+          <div class="section-heading"><h3 id="hardwareTitle">硬件详情</h3>
+            <select id="hardwareCard" class="controls" aria-label="查看哪张卡的硬件详情"></select></div>
+          <div id="hardwareData"></div>
+        </section>
+      </section>
       <section id="systemPanel" hidden aria-label="系统与进程">
         <dl class="system-metrics">
           <div><dt>CPU 总占用</dt><dd id="sysCPU"></dd><small id="sysCount"></small></div>

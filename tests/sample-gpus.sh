@@ -46,4 +46,22 @@ sample
 grep -qx 'NR_PROBE NVIDIA' "$tmp/out"
 grep -q '^0 MTT GPU' "$tmp/out"
 if grep -q '^NR_NVIDIA ' "$tmp/out"; then exit 1; fi
+cat > "$bin/nvidia-smi" <<'SH'
+#!/bin/sh
+[ "$1" = '--query-gpu=index,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.current.sm,pci.bus_id,driver_version,name' ] || exit 2
+printf '%s\n' '0, 0, 0, 4096, 42, 36.5, 450, 0000:03:00.0, 560, NVIDIA GPU'
+SH
+cat > "$bin/npu-smi" <<'SH'
+#!/bin/sh
+[ "$1" = 'info' ] || exit 2
+printf '%s\n' '| Chip Device | Bus-Id | AICore(%) Memory-Usage(MB) |' \
+  '| 1 310P | OK | 12 40 0/0 |' '| 0 1 | 0000:03:00.0 | 0 0/8000 |' \
+  '| NPU | Process id | Process name |' '| 1 | 222 | PRIVATE_PROCESS |'
+SH
+chmod +x "$bin/npu-smi"
+sample
+grep -q '^NR_PROBE Ascend$' "$tmp/out"
+grep -q '^NR_NV_DETAIL 0, 0, 0, 4096, 42,' "$tmp/out"
+grep -q '^NR_ASC | 0 1 |' "$tmp/out"
+if grep -q PRIVATE_PROCESS "$tmp/out"; then exit 1; fi
 echo 'GPU probe checks passed.'
