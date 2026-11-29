@@ -43,19 +43,22 @@ NSArray *NRReadNodeFile(NSString *path, NSString **problem) {
 NSString *NRValidateProfile(NSDictionary *p) {
   if (![p isKindOfClass:NSDictionary.class])
     return @"连接配置无效。";
-  for (NSString *key in @[ @"mode", @"host", @"group", @"account" ])
+  for (NSString *key in @[ @"mode", @"host" ])
     if (![p[key] isKindOfClass:NSString.class])
       return @"连接配置缺少字段。";
+  if (!validTarget(p[@"host"]))
+    return @"请填写 SSH 别名、主机名或 user@host。自定义端口可写在 SSH 配置里。";
+  if ([p[@"mode"] isEqual:@"direct"]) return nil;
   BOOL menu = [p[@"mode"] isEqual:@"menu"];
   if (!menu && ![p[@"mode"] isEqual:@"jump"])
     return @"请选择连接方式。";
+  for (NSString *key in @[ @"group", @"account" ])
+    if (![p[key] isKindOfClass:NSString.class])
+      return @"连接配置缺少字段。";
   NSString *scope = p[@"scope"] ?: @"manual";
   if (![scope isEqual:@"all"] && ![scope isEqual:@"manual"])
     return @"请选择观测范围。";
   BOOL all = [scope isEqual:@"all"];
-  if (!validTarget(p[@"host"]))
-    return @"请填写 SSH 别名、主机名或 user@host。自定义端口可写在 SSH "
-           @"配置里。";
   if (menu &&
       (((!all && ![p[@"group"] length]) ||
         [p[@"group"] rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet]
@@ -307,12 +310,12 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   NSString *message = diagnostic.lowercaseString;
   if ([message containsString:@"host key verification failed"] ||
       [message containsString:@"host identification has changed"])
-    return @"SSH 主机指纹未通过验证。请和管理员核对堡垒机指纹，再点「刷新采样」。";
+    return @"SSH 主机指纹未通过验证。请和管理员核对登录主机的指纹，再点「刷新采样」。";
   if ([message containsString:@"permission denied"] ||
       [message containsString:@"authentication failed"] ||
       [message containsString:@"too many authentication failures"])
-    return @"堡垒机拒绝了 SSH 登录。请核对账号、密码或 SSH 密钥，再点「刷新采样」。";
-  return @"无法连接堡垒机。请确认 VPN 已连接、当前网络可以访问内网，再核对堡垒机地址和端口，点「刷新采样」重试。";
+    return @"服务器拒绝了 SSH 登录。请核对账号、密码或 SSH 密钥，再点「刷新采样」。";
+  return @"SSH 连接失败。请核对登录地址和端口，确认网络可达。如果该地址需要 VPN，请连接后重试。";
 }
 
 @interface NRSession ()
@@ -444,7 +447,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/expect"];
   task.arguments = @[
     [NSBundle.mainBundle pathForResource:@"collect" ofType:@"exp"], mode,
-    self.profile[@"host"], self.socket, group, self.profile[@"account"], name,
+    self.profile[@"host"], self.socket, group, self.profile[@"account"] ?: @"", name,
     [NSBundle.mainBundle pathForResource:@"sample" ofType:@"sh"], address
   ];
   NSMutableDictionary *env =
@@ -464,7 +467,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
       NSString *detail =
           [text stringByTrimmingCharactersInSet:
                     NSCharacterSet.whitespaceAndNewlineCharacterSet];
-      *error = detail.length ? detail : @"SSH 菜单会话已结束。";
+      *error = detail.length ? detail : @"SSH 会话已结束。";
       return nil;
     }
     return text;
@@ -473,6 +476,8 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
   return nil;
 }
 - (NSArray *)targets:(NSString **)error {
+  if ([self.profile[@"mode"] isEqual:@"direct"])
+    return @[@{@"name": self.profile[@"host"], @"group": @"", @"address": @""}];
   BOOL all = [self.profile[@"scope"] isEqual:@"all"];
   BOOL menu = [self.profile[@"mode"] isEqual:@"menu"];
   NSMutableArray *targets = [NSMutableArray array];
@@ -589,7 +594,7 @@ NSString *NRConnectionAdvice(NSString *diagnostic) {
           [self send:@"single" payload:node];
         else {
           self.menuRoutes = nil;
-          [self send:@"error" payload:@{@"message": [NSString stringWithFormat:@"%@ 刷新失败：%@。请检查 VPN 和网络后重试。",name,node[@"error"] ?: @"未读到指标"]}];
+          [self send:@"error" payload:@{@"message": [NSString stringWithFormat:@"%@ 刷新失败：%@",name,node[@"error"] ?: @"未读到指标，请检查网络后重试。"]}];
         }
         return;
       }

@@ -1,7 +1,7 @@
 # One logical SSH session on the app-owned authenticated master.
 log_user 0
 set timeout 16
-lassign $argv mode bastion socket group account target sensorFile targetAddress
+lassign $argv mode loginHost socket group account target sensorFile targetAddress
 proc fail {message} {puts stderr $message; exit 1}
 proc literal {s} {regsub -all {[][(){}.*+?^$|\\]} $s {\\&}}
 proc menu {pattern stage {firstGroup 0}} {
@@ -11,7 +11,7 @@ proc menu {pattern stage {firstGroup 0}} {
     }
     expect {
         -re $pattern {return $expect_out(0,string)}
-        -re $loginShell {fail "SSH 登录后已进入命令行。若平时还要 ssh 到计算节点，请在「连接设置」选择「通过 SSH 命令或别名跳转」并填写目标节点。若当前就是 GPU 服务器，此版本仅支持经堡垒机观测节点。"}
+        -re $loginShell {fail "SSH 登录后已进入命令行。如果这就是要观测的机器，请在「连接设置」选择「直连一台服务器」。如果还要 ssh 到计算节点，请选择「通过 SSH 命令或别名跳转」。"}
         timeout {
             switch $stage {
                 Group {fail "等待项目组菜单（Group list）超时。请检查 VPN 和网络，并确认堡垒机使用 Group list → Device list → Account list 三级菜单。"}
@@ -83,7 +83,7 @@ proc browse {kind operation wanted {ip ""}} {
     fail "授权菜单中找不到指定的项目组或节点"
 }
 if {$mode in {menu groups devices}} {
-    spawn -noecho /usr/bin/ssh -S $socket -o BatchMode=yes -o ProxyCommand=/usr/bin/false -tt -- $bastion
+    spawn -noecho /usr/bin/ssh -S $socket -o BatchMode=yes -o ProxyCommand=/usr/bin/false -tt -- $loginHost
     match_max 131072
     stty rows 65 columns 150 < $spawn_out(slave,name)
     if {$mode eq "groups"} {
@@ -104,10 +104,17 @@ if {$mode in {menu groups devices}} {
         }
     }
     if {$mode ne "menu"} {catch {close}; catch {wait}; exit 0}
+} elseif {$mode eq "direct"} {
+    # Run the probe on the authenticated host. The guard prevents a fresh login
+    # if its control socket vanishes between connection and sampling.
+    set ssh [list /usr/bin/ssh -T -S $socket -o ControlMaster=no -o BatchMode=yes -o ProxyCommand=/usr/bin/false -- $loginHost /bin/sh -s]
+    set channel [open [list | {*}$ssh < $sensorFile 2>@1] r]
+    spawn -noecho -open $channel
+    match_max 131072
 } else {
-    # socket and bastion are application-generated or strictly validated.
+    # The control socket is generated locally and the jump host is validated.
     # OpenSSH expands the target alias and port using the user's SSH config.
-    set proxy [format {/usr/bin/ssh -S '%s' -o BatchMode=yes -o ProxyCommand=/usr/bin/false -W '[%%h]:%%p' -- '%s'} $socket $bastion]
+    set proxy [format {/usr/bin/ssh -S '%s' -o BatchMode=yes -o ProxyCommand=/usr/bin/false -W '[%%h]:%%p' -- '%s'} $socket $loginHost]
     spawn -noecho /usr/bin/ssh -T -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o "ProxyCommand=$proxy" -- $target $cmd
     match_max 131072
 }
@@ -121,7 +128,10 @@ expect {
         puts $result
     }
     timeout {fail "节点采样超时。请检查 VPN 和网络后重试，也可确认该节点是否有响应。"}
-    eof {fail "连接中断或未读到采样结果。请检查 VPN 和网络，再核对节点 SSH 密钥、主机指纹和执行权限。"}
+    eof {
+        if {$mode eq "direct"} {fail "服务器 SSH 会话已结束，未收到采样结果。请确认该账号可以在这台 Linux 服务器上执行 /bin/sh，再刷新采样。"}
+        fail "连接中断或未读到采样结果。请检查 VPN 和网络，再核对节点 SSH 密钥、主机指纹和执行权限。"
+    }
 }
 if {$mode eq "menu"} {catch {send -- "exit\r"}}
 catch {close}

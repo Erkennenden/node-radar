@@ -195,6 +195,9 @@ static BOOL saveJSON(NSURL *url, NSDictionary *value) {
                                 m.cache,
                                 @{@"profile" : m.profile, @"data" : payload}))
                           [m status:@"本轮已完成，本地快照写入失败。" busy:NO];
+                      } else if ([m.profile[@"mode"] isEqual:@"direct"]) {
+                        NSDictionary *server = [payload[@"nodes"] firstObject];
+                        [m status:server[@"error"] ?: @"未收到服务器的采样结果，请重新连接。" busy:NO];
                       } else
                         [m status:@"所有节点采样失败。请先检查 VPN 和网络，再点「刷新采样」。点节点名可查看具体原因。"
                              busy:NO];

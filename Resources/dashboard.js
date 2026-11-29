@@ -612,16 +612,24 @@ function inventoryChosen(path) {
   $("formerr").textContent = "";
 }
 function toggleMode() {
+  const direct = $("mode").value === "direct";
   const menu = $("mode").value === "menu";
   const all = $("scope").value === "all";
-  $("manualFields").hidden = all;
-  $("nodes").required = !all;
-  $("fileFields").hidden = menu || !all;
+  $("hostLabel").textContent = direct ? "服务器账号与地址" : "堡垒机账号与地址";
+  $("host").placeholder = direct ? "user@gpu.example.org 或 SSH 别名" : "user@bastion.example.org 或 SSH 别名";
+  $("scopeLabel").hidden = $("scope").hidden = direct;
+  $("manualFields").hidden = direct || all;
+  $("nodes").required = !direct && !all;
+  $("fileFields").hidden = direct || menu || !all;
   $("menuFields").hidden = !menu;
   $("menuFields").open =
     menu && (!all || !!$("group").value || !!$("account").value);
   $("group").required = menu && !all;
   $("group").placeholder = all ? "留空读取所有可见项目组" : "完整的项目组名称";
+  if (direct) {
+    $("modehelp").textContent = "填写平时 ssh 命令后面的地址或别名。登录后会读取这台服务器的 CPU 和所有可见的加速卡。";
+    return;
+  }
   $("modehelp").textContent = menu
     ? all
       ? "每次刷新都会读取授权设备菜单，包含分页里的节点。限定项目组或指定登录账号时，展开下方选项。"
@@ -631,8 +639,8 @@ function toggleMode() {
       : "每行填一个 SSH 别名或 user@host。";
 }
 function editProfile() {
-  $("mode").value = profile?.mode || "menu";
-  $("scope").value = profile ? profile.scope || "manual" : "all";
+  $("mode").value = profile?.mode || "direct";
+  $("scope").value = profile && profile.mode !== "direct" ? profile.scope || "manual" : "all";
   for (const k of ["host", "group", "account"]) $(k).value = profile?.[k] || "";
   $("nodes").value = (profile?.nodes || []).join("\n");
   inventoryChosen(profile?.inventoryFile || "");
@@ -678,8 +686,13 @@ function savedProfile(p, changed, marks, notes) {
 }
 $("configform").onsubmit = (e) => {
   e.preventDefault();
+  const mode = $("mode").value, host = $("host").value.trim();
+  if (mode === "direct") {
+    bridge({action: "save", profile: {mode, host}});
+    return;
+  }
   const all = $("scope").value === "all",
-    menu = $("mode").value === "menu";
+    menu = mode === "menu";
   if (all && !menu && !inventoryFile) {
     settingsError("请选择要观测的节点清单文件。");
     return;
@@ -687,8 +700,7 @@ $("configform").onsubmit = (e) => {
   bridge({
     action: "save",
     profile: {
-      mode: $("mode").value,
-      host: $("host").value.trim(),
+      mode, host,
       group: $("group").value.trim(),
       account: $("account").value.trim(),
       scope: $("scope").value,
@@ -764,7 +776,7 @@ $("refresh").onclick = () => {
     editProfile();
     return;
   }
-  setStatus("正在连接堡垒机…", true);
+  setStatus(profile.mode === "direct" ? "正在连接服务器…" : "正在连接堡垒机…", true);
   bridge("refresh");
 };
 setStatus("");

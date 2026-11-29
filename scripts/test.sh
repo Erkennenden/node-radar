@@ -6,3 +6,4 @@ xcrun clang -fobjc-arc -framework Cocoa Sources/Ascend.m Sources/Session.m tests
 build/check "$@"
 sh tests/sample-gpus.sh
 sh tests/bastion-menu.sh
+sh tests/ssh-transport.sh

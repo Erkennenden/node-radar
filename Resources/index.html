@@ -39,7 +39,7 @@
           <span class="mark welcome-mark" aria-hidden="true"><i></i></span>
           <h2>这次任务，哪台机器有空闲卡？</h2>
           <p>
-            连接堡垒机，一起查看 Linux 节点的 CPU、NVIDIA、摩尔线程 GPU 和昇腾 NPU 的占用情况。
+            直连一台 Linux 服务器，或通过堡垒机查看多台节点的 CPU 和加速卡占用情况。
           </p>
           <div class="welcome-actions">
             <button class="refresh" id="connectFirst">连接我的节点</button
@@ -199,17 +199,18 @@
         <header><h2>连接设置</h2></header>
         <label for="mode">平时怎样进入节点？</label
         ><select id="mode">
+          <option value="direct">直连一台服务器</option>
           <option value="jump">通过 SSH 命令或别名跳转</option>
           <option value="menu">登录后从设备菜单选机器</option>
         </select>
-        <label for="host">堡垒机账号与地址</label
+        <label for="host" id="hostLabel">服务器账号与地址</label
         ><input
           id="host"
           required
-          placeholder="user@bastion.example.org 或 SSH 别名"
+          placeholder="user@gpu.example.org 或 SSH 别名"
           spellcheck="false"
         />
-        <label for="scope">观测范围</label>
+        <label for="scope" id="scopeLabel">观测范围</label>
         <select id="scope">
           <option value="all">全观测 · 全部节点</option>
           <option value="manual">只看指定节点</option>

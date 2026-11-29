@@ -1,4 +1,25 @@
 #import "../Sources/Session.h"
+
+@interface NRSession (RouteTests)
+- (NSArray *)targets:(NSString **)error;
+@end
+
+static void checkDirectProfile(void) {
+  NSDictionary *direct = @{@"mode": @"direct", @"host": @"alice@gpu.example"};
+  NSCAssert(NRValidateProfile(direct) == nil, @"A direct connection needs only the SSH destination");
+  for (NSString *invalid in @[@"", @"-Ffile", @"ssh alice@gpu"]) {
+    NSCAssert(NRValidateProfile(@{@"mode": @"direct", @"host": invalid}) != nil, @"Validate the direct destination");
+  }
+  NSMutableDictionary *profile = [direct mutableCopy];
+  profile[@"nodes"] = @[@"old-worker"];
+  profile[@"scope"] = @"all";
+  profile[@"inventoryFile"] = @"/unused";
+  NRSession *session = [[NRSession alloc] initWithProfile:profile event:^(NSString *kind, NSDictionary *payload) {}];
+  NSString *problem = nil;
+  NSArray *routes = [session targets:&problem];
+  NSCAssert(!problem && [routes count] == 1 && [routes[0][@"name"] isEqual:@"alice@gpu.example"],
+            @"Sample the login host even if an older inventory is present");
+}
 static void checkGPUVendors(void) {
   NSString *musa = @"NR_PROBE MUSA\n0   MTT GPU |0000:31:00.0 |0%   0MiB(81920MiB)\n";
   NSString *nvidia = @"NR_PROBE NVIDIA\nNR_NVIDIA 0, 0, 0, 81920, NVIDIA A100-SXM4-80GB\n"
@@ -79,6 +100,7 @@ static void checkHardware(void) {
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     checkGPUVendors();
+    checkDirectProfile();
     checkHardware();
     NSMutableDictionary *p = [@{
       @"mode" : @"jump",
