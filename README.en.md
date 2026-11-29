@@ -1,0 +1,35 @@
+# NodeRadar
+
+[简体中文](README.md)
+
+**Which server has four idle GPUs of the same vendor?** NodeRadar is a macOS app for people sharing a lab or engineering cluster. Connect through your SSH bastion to see free card IDs across Linux workers. Filter by NVIDIA GPU, Moore Threads MUSA GPU or Huawei Ascend NPU. The app reads the drivers' existing tools over SSH. Workers need no monitoring agent.
+
+[Download for macOS](https://github.com/Erkennenden/node-radar/releases/latest) · [Report device compatibility](https://github.com/Erkennenden/node-radar/issues/new)
+
+![Offline demo showing all nodes, filtering for four free NVIDIA cards on one worker, and opening its card list](docs/find-idle-cards.gif)
+
+## Try it without a cluster
+
+1. Download **NodeRadar-macOS-universal.zip**, unzip it and move the app to Applications. It supports Intel and Apple silicon on macOS 13 or later. The current release is ad hoc signed and has not been notarized by Apple.
+2. Open the app and choose **先看演示** (offline demo). The interface is in Chinese. The demo uses simulated data and requires no SSH credentials.
+3. Choose **NVIDIA** from the vendor menu, then **至少 4 张** (at least four cards). Open a matching node to see utilization and memory per card. **复制空闲卡号** copies the idle IDs for that vendor on that node.
+
+## Connect your workers
+
+Choose **连接我的节点** (connect my nodes) and enter the SSH bastion address or alias. For a supported group/device/account menu, NodeRadar can enumerate assets visible to your account. For an ordinary SSH jump host, select a UTF-8 inventory with one SSH alias or `user@host` per line. Jump hosts must allow forwarding, and workers must already support trusted key-based SSH access. Choose **刷新采样** to refresh.
+
+NodeRadar reads the available `nvidia-smi`, `mthreads-gmi` and `npu-smi info` outputs. A card qualifies as idle when both compute utilization and used device memory are zero. Missing readings are excluded. An Ascend board also requires all reported chips to be healthy. The card count applies to one vendor on one worker. Check your scheduler for reservations before starting a job.
+
+The Moore Threads path has been checked against real cluster samples. NVIDIA and Ascend have been checked with driver-output fixtures. If you try either on hardware, a report with the model, driver version and observed behavior would help improve compatibility. Please remove internal addresses, account names and process details from any example you share.
+
+## Build from source
+
+On a Mac with Xcode Command Line Tools installed, run the following in the repository root.
+
+```sh
+./scripts/test.sh
+./scripts/build.sh
+open build/NodeRadar.app
+```
+
+[MIT license](LICENSE)
