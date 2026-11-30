@@ -61,3 +61,5 @@ open build/NodeRadar.app
 ```
 
 [MIT license](LICENSE)
+
+Thank you to 陈嘉仪 for testing NodeRadar.

@@ -86,3 +86,5 @@ open build/NodeRadar.app
 ```
 
 构建产物同时支持 arm64 和 x86_64。GUI 使用 Cocoa 和 WebKit，采样使用系统 OpenSSH 和 Expect。[MIT 许可证](LICENSE)
+
+鸣谢评测人员：陈嘉仪
